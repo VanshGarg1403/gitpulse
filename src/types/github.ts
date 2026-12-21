@@ -1,0 +1,116 @@
+export type PrStatus = 'open' | 'merged' | 'closed' | 'draft';
+
+export interface GitHubUser {
+  login: string;
+  name: string | null;
+  avatar_url: string;
+  html_url: string;
+  bio: string | null;
+  public_repos: number;
+  followers: number;
+  following: number;
+}
+
+export interface PrLabel {
+  id: number;
+  name: string;
+  color: string;
+  description: string | null;
+}
+
+export interface PullRequestSummary {
+  id: number;
+  number: number;
+  title: string;
+  body: string | null;
+  html_url: string;
+  repository_url: string;
+  repoFullName: string; // e.g. "facebook/react"
+  repoOwner: string;
+  repoName: string;
+  state: 'open' | 'closed';
+  draft: boolean;
+  merged_at: string | null;
+  status: PrStatus;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  comments: number;
+  labels: PrLabel[];
+  user: {
+    login: string;
+    avatar_url: string;
+    html_url: string;
+  };
+}
+
+export interface PullRequestDetail {
+  additions: number;
+  deletions: number;
+  changed_files: number;
+  commits: number;
+  headRef: string;
+  baseRef: string;
+  mergeable_state?: string;
+  requested_reviewers: Array<{ login: string; avatar_url: string }>;
+  merged_by?: { login: string; avatar_url: string } | null;
+}
+
+export type TimelineItemKind = 'comment' | 'review' | 'review_comment';
+
+export interface TimelineItem {
+  id: string;
+  kind: TimelineItemKind;
+  author: {
+    login: string;
+    avatar_url: string;
+    html_url: string;
+  };
+  body: string;
+  created_at: string;
+  html_url: string;
+  reviewState?: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED' | 'PENDING';
+  filePath?: string;
+  diffHunk?: string;
+}
+
+export interface RateLimitInfo {
+  remaining: number;
+  limit: number;
+  reset: number; // unix seconds
+  bucket: 'core' | 'search';
+}
+
+export type UpdateKind = 'new_pr' | 'status_changed' | 'new_comments' | 'updated';
+
+export interface PrSnapshot {
+  updated_at: string;
+  comments: number;
+  status: PrStatus;
+}
+
+export interface PrUpdateEvent {
+  id: string;
+  prId: number;
+  prNumber: number;
+  prTitle: string;
+  repoFullName: string;
+  prUrl: string;
+  kind: UpdateKind;
+  summary: string;
+  detectedAt: string;
+  fromStatus?: PrStatus;
+  toStatus?: PrStatus;
+  commentDelta?: number;
+}
+
+export interface UnreadInfo {
+  commentDelta: number;
+  statusChanged: boolean;
+  previousStatus?: PrStatus;
+  isNewPr: boolean;
+  updatedSinceSeen: boolean;
+  detectedAt: string;
+}
+
+export type PollIntervalMs = 0 | 60_000 | 120_000 | 300_000 | 600_000;

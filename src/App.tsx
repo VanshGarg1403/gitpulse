@@ -1,0 +1,538 @@
+import {
+  Bell,
+  CheckCheck,
+  ExternalLink,
+  FolderGit2,
+  GitPullRequest,
+  LayoutList,
+  Loader2,
+  Moon,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Sun,
+} from 'lucide-react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { ActivityPanel } from './components/ActivityPanel';
+import { PrCard } from './components/PrCard';
+import { PrDetailDrawer } from './components/PrDetailDrawer';
+import { StatsBar, type StatusFilter } from './components/StatsBar';
+import { usePrTracker } from './hooks/usePrTracker';
+import { GitHubApiError } from './services/github';
+import type { PollIntervalMs, PullRequestSummary } from './types/github';
+import { formatCountdown, timeAgo } from './utils/format';
+import { loadTheme, saveTheme } from './utils/storage';
+
+type SortOption = 'updated' | 'newest' | 'comments' | 'unread';
+type ViewMode = 'list' | 'repos';
+
+export default function App() {
+  const tracker = usePrTracker();
+
+  const [inputUser, setInputUser] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [repoFilter, setRepoFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<SortOption>('updated');
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [selectedPr, setSelectedPr] = useState<PullRequestSummary | null>(null);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
+    saveTheme(theme);
+  }, [theme]);
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!inputUser.trim()) return;
+    setStatusFilter('all');
+    setRepoFilter('all');
+    setSearchQuery('');
+    void tracker.loadProfile(inputUser);
+  };
+
+  const handleSelectPr = (pr: PullRequestSummary) => {
+    setSelectedPr(pr);
+    tracker.markPrRead(pr.id);
+  };
+
+  const handleOpenPrById = (prId: number) => {
+    const found = tracker.prs.find((p) => p.id === prId);
+    if (found) handleSelectPr(found);
+  };
+
+  const stats = useMemo(() => {
+    let open = 0;
+    let merged = 0;
+    let closed = 0;
+    let draft = 0;
+    const repos = new Set<string>();
+    for (const pr of tracker.prs) {
+      repos.add(pr.repoFullName);
+      if (pr.status === 'open') open++;
+      else if (pr.status === 'merged') merged++;
+      else if (pr.status === 'closed') closed++;
+      else if (pr.status === 'draft') draft++;
+    }
+    return {
+      total: tracker.prs.length,
+      open,
+      merged,
+      closed,
+      draft,
+      repos: repos.size,
+      repoList: Array.from(repos).sort((a, b) => a.localeCompare(b)),
+    };
+  }, [tracker.prs]);
+
+  const filteredPrs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = tracker.prs.filter((pr) => {
+      if (statusFilter === 'unread' && !tracker.unreadMap[pr.id]) return false;
+      if (statusFilter !== 'all' && statusFilter !== 'unread' && pr.status !== statusFilter) {
+        return false;
+      }
+      if (repoFilter !== 'all' && pr.repoFullName !== repoFilter) return false;
+      if (q) {
+        const haystack = `${pr.title} ${pr.repoFullName} #${pr.number} ${pr.labels.map((l) => l.name).join(' ')}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return list.sort((a, b) => {
+      if (sortBy === 'unread') {
+        const au = tracker.unreadMap[a.id] ? 1 : 0;
+        const bu = tracker.unreadMap[b.id] ? 1 : 0;
+        if (bu !== au) return bu - au;
+      }
+      if (sortBy === 'comments') return b.comments - a.comments;
+      if (sortBy === 'newest') {
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      }
+      return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+    });
+  }, [tracker.prs, tracker.unreadMap, statusFilter, repoFilter, searchQuery, sortBy]);
+
+  const groupedByRepo = useMemo(() => {
+    const map = new Map<string, PullRequestSummary[]>();
+    for (const pr of filteredPrs) {
+      const existing = map.get(pr.repoFullName) ?? [];
+      existing.push(pr);
+      map.set(pr.repoFullName, existing);
+    }
+    return Array.from(map.entries()).sort((a, b) => {
+      const aUnread = a[1].filter((p) => tracker.unreadMap[p.id]).length;
+      const bUnread = b[1].filter((p) => tracker.unreadMap[p.id]).length;
+      if (bUnread !== aUnread) return bUnread - aUnread;
+      return b[1].length - a[1].length;
+    });
+  }, [filteredPrs, tracker.unreadMap]);
+
+  const rateLimitWarning = tracker.error instanceof GitHubApiError && tracker.error.isRateLimit;
+
+  return (
+    <div className="min-h-screen bg-canvas text-fg">
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-border bg-surface/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
+              <GitPullRequest className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold tracking-tight text-fg">PR Pulse</h1>
+              <p className="text-[11px] text-fg-subtle">GitHub Pull Request Tracker</p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="flex flex-1 max-w-md items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
+              <input
+                type="text"
+                value={inputUser}
+                onChange={(e) => setInputUser(e.target.value)}
+                placeholder="GitHub username (e.g. torvalds)"
+                className="w-full rounded-lg border border-border bg-canvas py-1.5 pr-3 pl-9 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={tracker.loading || !inputUser.trim()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 transition-colors"
+            >
+              {tracker.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Track'}
+            </button>
+          </form>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActivityOpen(true)}
+              className="relative inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-elevated transition-colors"
+              title="Updates Timeline"
+            >
+              <Bell className="h-4 w-4" />
+              <span className="hidden sm:inline">Updates</span>
+              {tracker.unreadCount > 0 && (
+                <span className="rounded-full bg-accent px-1.5 py-0.2 text-[10px] font-bold text-white">
+                  {tracker.unreadCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              aria-label="Toggle color theme"
+              className="rounded-lg border border-border p-1.5 text-fg-muted hover:bg-surface-elevated hover:text-fg transition-colors"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-5">
+        {/* Error Banner */}
+        {tracker.error && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pr-closed/40 bg-pr-closed/10 px-4 py-3 text-sm text-pr-closed">
+            <div>
+              <p className="font-medium">{tracker.error.message}</p>
+              {rateLimitWarning && tracker.error instanceof GitHubApiError && tracker.error.resetAt && (
+                <p className="mt-0.5 text-xs opacity-90">
+                  Rate limit resets at{' '}
+                  {new Date(tracker.error.resetAt * 1000).toLocaleTimeString()}.
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={tracker.loadDemo}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-elevated"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-accent" />
+              Try Demo Mode
+            </button>
+          </div>
+        )}
+
+        {/* Empty / Welcome state */}
+        {!tracker.user && !tracker.loading && (
+          <section className="rounded-2xl border border-border bg-surface px-6 py-16 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/12 text-accent">
+              <GitPullRequest className="h-6 w-6" />
+            </div>
+            <h2 className="mt-4 text-xl font-semibold text-fg">
+              Track every Pull Request from any GitHub profile
+            </h2>
+            <p className="mx-auto mt-2 max-w-lg text-sm text-fg-muted">
+              Enter a public GitHub username above to see all their PRs, grouped repositories,
+              statuses, new comments, reviews, and live update badges.
+            </p>
+
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={tracker.loadDemo}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover transition-colors"
+              >
+                <Sparkles className="h-4 w-4" />
+                Load Demo Profile
+              </button>
+
+              {tracker.recentUsers.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-fg-subtle ml-2">Recent:</span>
+                  {tracker.recentUsers.map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => {
+                        setInputUser(u);
+                        void tracker.loadProfile(u);
+                      }}
+                      className="rounded-full border border-border bg-canvas px-3 py-1 text-xs font-mono text-fg-muted hover:border-accent hover:text-accent transition-colors"
+                    >
+                      @{u}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Active profile dashboard */}
+        {tracker.user && (
+          <>
+            {/* Profile card & polling bar */}
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-4 sm:p-5">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <img
+                  src={tracker.user.avatar_url}
+                  alt={tracker.user.login}
+                  className="h-12 w-12 rounded-full border border-border"
+                />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="truncate text-base font-bold text-fg">
+                      {tracker.user.name || tracker.user.login}
+                    </h2>
+                    <a
+                      href={tracker.user.html_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-xs text-fg-muted hover:text-accent"
+                    >
+                      @{tracker.user.login}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                    {tracker.isDemo && (
+                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-500 dark:text-amber-400">
+                        DEMO
+                      </span>
+                    )}
+                  </div>
+                  {tracker.user.bio && (
+                    <p className="mt-0.5 truncate text-xs text-fg-muted max-w-xl">
+                      {tracker.user.bio}
+                    </p>
+                  )}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-fg-subtle">
+                    <span>{tracker.totalCount} total PRs on GitHub</span>
+                    {tracker.lastSyncedAt && <span>Synced {timeAgo(tracker.lastSyncedAt)}</span>}
+                    {tracker.coreRate && (
+                      <span title="GitHub unauthenticated REST API quota">
+                        API {tracker.coreRate.remaining}/{tracker.coreRate.limit}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {tracker.unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={tracker.markAllRead}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:text-fg transition-colors"
+                  >
+                    <CheckCheck className="h-3.5 w-3.5" />
+                    Mark all read
+                  </button>
+                )}
+
+                <div className="flex items-center rounded-lg border border-border bg-canvas px-2 py-1 text-xs">
+                  <span className="mr-1.5 text-fg-subtle">Auto-poll:</span>
+                  <select
+                    value={tracker.pollInterval}
+                    onChange={(e) => tracker.setPollInterval(Number(e.target.value) as PollIntervalMs)}
+                    className="bg-transparent font-medium text-fg focus:outline-none"
+                  >
+                    <option value={0}>Off</option>
+                    <option value={60_000}>1m</option>
+                    <option value={120_000}>2m</option>
+                    <option value={300_000}>5m</option>
+                    <option value={600_000}>10m</option>
+                  </select>
+                  {tracker.pollInterval > 0 && !tracker.isDemo && tracker.nextPollInSec > 0 && (
+                    <span className="ml-2 font-mono text-[11px] text-fg-subtle">
+                      ({formatCountdown(tracker.nextPollInSec)})
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={tracker.refresh}
+                  disabled={tracker.refreshing}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-elevated disabled:opacity-50 transition-colors"
+                  title={tracker.isDemo ? 'Simulate a new PR update' : 'Refresh PRs now'}
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${tracker.refreshing ? 'animate-spin' : ''}`} />
+                  {tracker.isDemo ? 'Simulate Update' : 'Refresh'}
+                </button>
+              </div>
+            </section>
+
+            {/* KPI Summary Bar */}
+            <StatsBar
+              total={stats.total}
+              open={stats.open}
+              merged={stats.merged}
+              closed={stats.closed}
+              draft={stats.draft}
+              repos={stats.repos}
+              unread={tracker.unreadCount}
+              activeFilter={statusFilter}
+              onSelectFilter={setStatusFilter}
+            />
+
+            {/* Filter & View toolbar */}
+            <section className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-1 flex-wrap items-center gap-2 min-w-[260px]">
+                <div className="relative flex-1 min-w-[200px] max-w-xs">
+                  <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Filter title, repo, #number, label…"
+                    className="w-full rounded-lg border border-border bg-surface py-1.5 pr-3 pl-8 text-xs text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+                  />
+                </div>
+
+                <select
+                  value={repoFilter}
+                  onChange={(e) => setRepoFilter(e.target.value)}
+                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-fg focus:border-accent focus:outline-none max-w-[220px]"
+                >
+                  <option value="all">All repos ({stats.repos})</option>
+                  {stats.repoList.map((repo) => (
+                    <option key={repo} value={repo}>
+                      {repo}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as SortOption)}
+                  className="rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs text-fg focus:border-accent focus:outline-none"
+                >
+                  <option value="updated">Sort: Recently updated</option>
+                  <option value="unread">Sort: Unread first</option>
+                  <option value="comments">Sort: Most commented</option>
+                  <option value="newest">Sort: Newest</option>
+                </select>
+              </div>
+
+              <div className="inline-flex rounded-lg border border-border bg-surface p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    viewMode === 'list' ? 'bg-accent/15 text-accent' : 'text-fg-muted hover:text-fg'
+                  }`}
+                >
+                  <LayoutList className="h-3.5 w-3.5" />
+                  List
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('repos')}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+                    viewMode === 'repos' ? 'bg-accent/15 text-accent' : 'text-fg-muted hover:text-fg'
+                  }`}
+                >
+                  <FolderGit2 className="h-3.5 w-3.5" />
+                  By Repo
+                </button>
+              </div>
+            </section>
+
+            {/* PR list or Repo groups */}
+            {filteredPrs.length === 0 ? (
+              <div className="rounded-xl border border-border bg-surface py-12 text-center text-sm text-fg-muted">
+                No pull requests match your current filters.
+              </div>
+            ) : viewMode === 'list' ? (
+              <div className="space-y-2.5">
+                {filteredPrs.map((pr) => (
+                  <PrCard
+                    key={pr.id}
+                    pr={pr}
+                    unread={tracker.unreadMap[pr.id]}
+                    onSelect={handleSelectPr}
+                    onMarkRead={tracker.markPrRead}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-5">
+                {groupedByRepo.map(([repo, repoPrs]) => {
+                  const repoUnread = repoPrs.filter((p) => tracker.unreadMap[p.id]).length;
+                  return (
+                    <section key={repo} className="space-y-2.5">
+                      <div className="flex items-center justify-between border-b border-border pb-2">
+                        <div className="flex items-center gap-2">
+                          <FolderGit2 className="h-4 w-4 text-fg-muted" />
+                          <a
+                            href={`https://github.com/${repo}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-mono text-sm font-semibold text-fg hover:text-accent"
+                          >
+                            {repo}
+                          </a>
+                          <span className="rounded-full bg-surface-elevated px-2 py-0.5 text-[11px] font-medium text-fg-muted">
+                            {repoPrs.length}
+                          </span>
+                          {repoUnread > 0 && (
+                            <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-accent">
+                              {repoUnread} unread
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        {repoPrs.map((pr) => (
+                          <PrCard
+                            key={pr.id}
+                            pr={pr}
+                            unread={tracker.unreadMap[pr.id]}
+                            showRepo={false}
+                            onSelect={handleSelectPr}
+                            onMarkRead={tracker.markPrRead}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Pagination */}
+            {tracker.hasMore && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => void tracker.loadMore()}
+                  disabled={tracker.loadingMore}
+                  className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-xs font-medium text-fg hover:bg-surface-elevated disabled:opacity-50"
+                >
+                  {tracker.loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Load more PRs ({tracker.prs.length} / {tracker.totalCount})
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+
+      <PrDetailDrawer
+        pr={selectedPr}
+        isDemo={tracker.isDemo}
+        onClose={() => setSelectedPr(null)}
+        onRateLimit={tracker.handleRateLimit}
+      />
+
+      <ActivityPanel
+        open={activityOpen}
+        events={tracker.events}
+        unreadCount={tracker.unreadCount}
+        onClose={() => setActivityOpen(false)}
+        onOpenPr={handleOpenPrById}
+        onMarkAllRead={tracker.markAllRead}
+        onClearEvents={tracker.clearEvents}
+      />
+    </div>
+  );
+}
