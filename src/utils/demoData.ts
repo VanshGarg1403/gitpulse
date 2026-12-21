@@ -11,6 +11,8 @@ const minsAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
 
+export const DEMO_ISSUES_COUNT = 19;
+
 export const DEMO_USER: GitHubUser = {
   login: 'octocat-demo',
   name: 'Alex Rivera (Demo)',

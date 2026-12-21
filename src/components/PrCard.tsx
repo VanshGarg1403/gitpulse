@@ -15,22 +15,22 @@ export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: Pr
   return (
     <article
       onClick={() => onSelect(pr)}
-      className={`group relative cursor-pointer rounded-xl border p-4 transition-colors ${
+      className={`group relative cursor-pointer rounded-2xl border p-4 shadow-xs transition-all duration-150 ${
         unread
-          ? 'border-accent/45 bg-accent/[0.04] hover:border-accent/70 hover:bg-accent/[0.07]'
-          : 'border-border bg-surface hover:border-fg-subtle/50 hover:bg-surface-elevated/60'
+          ? 'border-accent/50 bg-gradient-to-r from-accent/[0.08] via-accent/[0.03] to-surface hover:border-accent/80 hover:shadow-md'
+          : 'border-border bg-surface/95 hover:border-fg-subtle/50 hover:bg-surface-elevated/55 hover:shadow-md'
       }`}
     >
       {unread && (
         <span
           aria-label="Unread update"
-          className="absolute top-4 left-0 h-8 w-1 rounded-r-full bg-accent"
+          className="absolute top-4 left-0 h-9 w-1 rounded-r-full bg-accent shadow-[0_0_8px_var(--accent)]"
         />
       )}
 
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5">
-          <StatusIcon status={pr.status} className="h-4.5 w-4.5" />
+      <div className="flex items-start gap-3.5">
+        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-canvas/80">
+          <StatusIcon status={pr.status} className="h-4 w-4" />
         </div>
 
         <div className="min-w-0 flex-1">

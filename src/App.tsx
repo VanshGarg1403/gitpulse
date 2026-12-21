@@ -2,6 +2,7 @@ import {
   Bell,
   Bookmark,
   CheckCheck,
+  CircleDot,
   ExternalLink,
   FolderGit2,
   GitPullRequest,
@@ -138,17 +139,17 @@ export default function App() {
   const rateLimitWarning = tracker.error instanceof GitHubApiError && tracker.error.isRateLimit;
 
   return (
-    <div className="min-h-screen bg-canvas text-fg">
+    <div className="app-ambient-bg min-h-screen bg-canvas text-fg">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-border bg-surface/90 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-border/80 bg-surface/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-pr-merged text-white shadow-sm">
               <GitPullRequest className="h-4.5 w-4.5" />
             </div>
             <div>
               <h1 className="text-sm font-bold tracking-tight text-fg">PR Pulse</h1>
-              <p className="text-[11px] text-fg-subtle">GitHub Pull Request Tracker</p>
+              <p className="text-[11px] text-fg-subtle">PR & Issue Tracker</p>
             </div>
           </div>
 
@@ -283,31 +284,55 @@ export default function App() {
 
         {/* Empty / Welcome state */}
         {!tracker.user && !tracker.loading && (
-          <section className="rounded-2xl border border-border bg-surface px-6 py-16 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-accent/12 text-accent">
-              <GitPullRequest className="h-6 w-6" />
-            </div>
-            <h2 className="mt-4 text-xl font-semibold text-fg">
-              Track every Pull Request from any GitHub profile
-            </h2>
-            <p className="mx-auto mt-2 max-w-lg text-sm text-fg-muted">
-              Enter a public GitHub username above to see all their PRs, grouped repositories,
-              statuses, new comments, reviews, and live update badges.
-            </p>
+          <section className="relative overflow-hidden rounded-3xl border border-border bg-surface/90 px-6 py-20 text-center shadow-sm">
+            <div className="hero-grid pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
+            <div className="relative z-10">
+              <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-[11px] font-semibold text-accent">
+                <Sparkles className="h-3 w-3" />
+                Zero setup · Live updates · One-click Watchlist
+              </div>
+              <div className="mx-auto mt-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-accent to-pr-merged text-white shadow-lg shadow-accent/25">
+                <GitPullRequest className="h-7 w-7" />
+              </div>
+              <h2 className="mx-auto mt-5 max-w-xl text-2xl font-bold tracking-tight text-fg sm:text-3xl">
+                Track every Pull Request & Issue from any GitHub profile
+              </h2>
+              <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-fg-muted">
+                Enter a public GitHub username above to see all their PRs, issues raised, grouped
+                repositories, statuses, new comments, reviews, and live unread badges.
+              </p>
 
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={tracker.loadDemo}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover transition-colors"
-              >
-                <Sparkles className="h-4 w-4" />
-                Load Demo Profile
-              </button>
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={tracker.loadDemo}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-accent/30 hover:bg-accent-hover transition-all"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Load Demo Profile
+                </button>
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs">
+                <span className="text-fg-subtle">Try:</span>
+                {['torvalds', 'gaearon', 'sindresorhus'].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => {
+                      setInputUser(sample);
+                      void tracker.loadProfile(sample);
+                    }}
+                    className="rounded-full border border-border bg-canvas/90 px-3 py-1 font-mono text-fg-muted hover:border-accent hover:text-accent transition-colors"
+                  >
+                    @{sample}
+                  </button>
+                ))}
+              </div>
 
               {tracker.recentUsers.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs text-fg-subtle ml-2">Recent:</span>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-xs">
+                  <span className="text-fg-subtle">Recent:</span>
                   {tracker.recentUsers.map((u) => (
                     <button
                       key={u}
@@ -316,7 +341,7 @@ export default function App() {
                         setInputUser(u);
                         void tracker.loadProfile(u);
                       }}
-                      className="rounded-full border border-border bg-canvas px-3 py-1 text-xs font-mono text-fg-muted hover:border-accent hover:text-accent transition-colors"
+                      className="rounded-full border border-border bg-surface px-3 py-1 font-mono text-fg-muted hover:border-accent hover:text-accent transition-colors"
                     >
                       @{u}
                     </button>
@@ -331,12 +356,13 @@ export default function App() {
         {tracker.user && (
           <>
             {/* Profile card & polling bar */}
-            <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-4 sm:p-5">
+            <section className="relative overflow-hidden flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface/95 p-4 sm:p-5 shadow-sm">
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-accent via-pr-merged to-amber-500 opacity-75" />
               <div className="flex items-center gap-3.5 min-w-0">
                 <img
                   src={tracker.user.avatar_url}
                   alt={tracker.user.login}
-                  className="h-12 w-12 rounded-full border border-border"
+                  className="h-13 w-13 rounded-full border-2 border-accent/30 shadow-xs"
                 />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -363,12 +389,18 @@ export default function App() {
                       {tracker.user.bio}
                     </p>
                   )}
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-fg-subtle">
-                    <span>{tracker.totalCount} total PRs on GitHub</span>
-                    {tracker.lastSyncedAt && <span>Synced {timeAgo(tracker.lastSyncedAt)}</span>}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-fg-subtle">
+                    <span className="rounded-full bg-canvas px-2 py-0.5 border border-border-subtle">
+                      {tracker.totalCount} total PRs
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 border border-amber-500/20 text-amber-600 dark:text-amber-400">
+                      <CircleDot className="h-2.5 w-2.5" />
+                      {tracker.issuesCount === null ? '—' : tracker.issuesCount} issues raised
+                    </span>
+                    {tracker.lastSyncedAt && <span>· Synced {timeAgo(tracker.lastSyncedAt)}</span>}
                     {tracker.coreRate && (
                       <span title="GitHub unauthenticated REST API quota">
-                        API {tracker.coreRate.remaining}/{tracker.coreRate.limit}
+                        · API {tracker.coreRate.remaining}/{tracker.coreRate.limit}
                       </span>
                     )}
                   </div>
@@ -453,6 +485,9 @@ export default function App() {
               draft={stats.draft}
               repos={stats.repos}
               unread={tracker.unreadCount}
+              issuesCount={tracker.issuesCount}
+              username={tracker.user.login}
+              isDemo={tracker.isDemo}
               activeFilter={statusFilter}
               onSelectFilter={setStatusFilter}
             />

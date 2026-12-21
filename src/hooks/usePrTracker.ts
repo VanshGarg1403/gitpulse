@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchGitHubUser,
+  fetchUserIssuesCount,
   fetchUserPullRequests,
   GitHubApiError,
 } from '../services/github';
@@ -13,7 +14,13 @@ import type {
   UnreadInfo,
   WatchlistEntry,
 } from '../types/github';
-import { DEMO_EVENTS, DEMO_PRS, DEMO_UNREAD, DEMO_USER } from '../utils/demoData';
+import {
+  DEMO_EVENTS,
+  DEMO_ISSUES_COUNT,
+  DEMO_PRS,
+  DEMO_UNREAD,
+  DEMO_USER,
+} from '../utils/demoData';
 import {
   diffPullRequests,
   loadEvents,
@@ -31,6 +38,7 @@ export function usePrTracker() {
   const [user, setUser] = useState<GitHubUser | null>(null);
   const [prs, setPrs] = useState<PullRequestSummary[]>([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [issuesCount, setIssuesCount] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -73,9 +81,12 @@ export function usePrTracker() {
       }
 
       try {
-        const [profile, prRes] = await Promise.all([
+        const [profile, prRes, fetchedIssues] = await Promise.all([
           isSameUser && opts.silent ? Promise.resolve(null) : fetchGitHubUser(target, handleRateLimit),
           fetchUserPullRequests(target, 1, 100, handleRateLimit),
+          isSameUser && opts.silent
+            ? Promise.resolve(null)
+            : fetchUserIssuesCount(target, handleRateLimit).catch(() => null),
         ]);
 
         const prevSnap = loadSnapshots(target);
@@ -123,6 +134,11 @@ export function usePrTracker() {
         }
         setPrs(prRes.items);
         setTotalCount(prRes.totalCount);
+        if (fetchedIssues !== null) {
+          setIssuesCount(fetchedIssues);
+        } else if (!isSameUser) {
+          setIssuesCount(null);
+        }
         setPage(1);
         setUsername(target);
         activeUserRef.current = target;
@@ -167,6 +183,7 @@ export function usePrTracker() {
     setUser(DEMO_USER);
     setPrs(DEMO_PRS);
     setTotalCount(DEMO_PRS.length);
+    setIssuesCount(DEMO_ISSUES_COUNT);
     setPage(1);
     setUsername(DEMO_USER.login);
     activeUserRef.current = DEMO_USER.login;
@@ -327,6 +344,7 @@ export function usePrTracker() {
     user,
     prs,
     totalCount,
+    issuesCount,
     hasMore: prs.length < totalCount,
     loading,
     refreshing,

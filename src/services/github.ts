@@ -184,6 +184,19 @@ export async function fetchUserPullRequests(
   };
 }
 
+export async function fetchUserIssuesCount(
+  username: string,
+  onRateLimit?: (info: RateLimitInfo) => void
+): Promise<number> {
+  const q = encodeURIComponent(`is:issue author:${username}`);
+  const data = await ghFetch<RawSearchResponse>(
+    `/search/issues?q=${q}&per_page=1`,
+    'search',
+    onRateLimit
+  );
+  return data.total_count;
+}
+
 interface RawPrDetail {
   additions: number;
   deletions: number;
