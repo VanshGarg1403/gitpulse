@@ -24,15 +24,19 @@ import {
 } from '../utils/demoData';
 import {
   diffPullRequests,
+  loadCachedProfile,
   loadEvents,
   loadRecentUsers,
   loadSnapshots,
   loadWatchlist,
+  saveCachedProfile,
   saveEvents,
   saveRecentUser,
   saveSnapshots,
   saveWatchlist,
 } from '../utils/storage';
+
+const PROFILE_CACHE_TTL_MS = 120_000; // 2 minutes
 
 export function usePrTracker() {
   const [username, setUsername] = useState('');
@@ -71,11 +75,35 @@ export function usePrTracker() {
   }, []);
 
   const loadProfile = useCallback(
-    async (rawUsername: string, opts: { silent?: boolean } = {}) => {
+    async (rawUsername: string, opts: { silent?: boolean; force?: boolean } = {}) => {
       const target = rawUsername.trim().replace(/^@/, '');
       if (!target) return;
 
       const isSameUser = activeUserRef.current.toLowerCase() === target.toLowerCase() && !isDemoRef.current;
+      const cached = loadCachedProfile(target);
+
+      // Serve fresh cache on normal loads (prevents burning 10/min Search quota on page refreshes)
+      if (!opts.silent && !opts.force && cached) {
+        const ageMs = Date.now() - new Date(cached.cachedAt).getTime();
+        if (ageMs < PROFILE_CACHE_TTL_MS) {
+          setUser(cached.user);
+          setPrs(cached.prs);
+          setTotalCount(cached.totalCount);
+          setIssues(cached.issues);
+          setIssuesTotalCount(cached.issuesTotalCount);
+          setIssuesPage(1);
+          setPage(1);
+          setUsername(target);
+          activeUserRef.current = target;
+          isDemoRef.current = false;
+          setIsDemo(false);
+          setEvents(loadEvents(target));
+          setLastSyncedAt(cached.cachedAt);
+          setRecentUsers(saveRecentUser(target));
+          setError(null);
+          return;
+        }
+      }
 
       if (opts.silent) {
         setRefreshing(true);
@@ -152,11 +180,40 @@ export function usePrTracker() {
         activeUserRef.current = target;
         isDemoRef.current = false;
         setIsDemo(false);
-        setLastSyncedAt(new Date().toISOString());
+        const nowIso = new Date().toISOString();
+        setLastSyncedAt(nowIso);
         setRecentUsers(saveRecentUser(target));
         setError(null);
+
+        const resolvedUser = profile ?? cached?.user ?? null;
+        if (resolvedUser) {
+          saveCachedProfile(target, {
+            user: resolvedUser,
+            prs: prRes.items,
+            totalCount: prRes.totalCount,
+            issues: issuesRes !== null ? issuesRes.items : cached?.issues ?? [],
+            issuesTotalCount:
+              issuesRes !== null ? issuesRes.totalCount : cached?.issuesTotalCount ?? 0,
+            cachedAt: nowIso,
+          });
+        }
       } catch (err) {
-        setError(err instanceof Error ? err : new Error('Failed to fetch GitHub data'));
+        const apiErr = err instanceof Error ? err : new Error('Failed to fetch GitHub data');
+        // Fall back to cached data on rate limit so users still see the dashboard
+        if (apiErr instanceof GitHubApiError && apiErr.isRateLimit && cached) {
+          setUser(cached.user);
+          setPrs(cached.prs);
+          setTotalCount(cached.totalCount);
+          setIssues(cached.issues);
+          setIssuesTotalCount(cached.issuesTotalCount);
+          setUsername(target);
+          activeUserRef.current = target;
+          isDemoRef.current = false;
+          setIsDemo(false);
+          setEvents(loadEvents(target));
+          setLastSyncedAt(cached.cachedAt);
+        }
+        setError(apiErr);
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -274,7 +331,7 @@ export function usePrTracker() {
       }, 450);
       return;
     }
-    void loadProfile(activeUserRef.current, { silent: true });
+    void loadProfile(activeUserRef.current, { silent: true, force: true });
   }, [loadProfile, prs]);
 
   const markPrRead = useCallback(
@@ -362,7 +419,7 @@ export function usePrTracker() {
       remaining -= 1;
       if (remaining <= 0) {
         remaining = Math.floor(pollInterval / 1000);
-        void loadProfile(activeUserRef.current, { silent: true });
+        void loadProfile(activeUserRef.current, { silent: true, force: true });
       }
       setNextPollInSec(remaining);
     }, 1000);

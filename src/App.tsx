@@ -75,7 +75,8 @@ export default function App() {
       setInputUser(urlUser);
       void tracker.loadProfile(urlUser);
     }
-  }, [tracker]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Keep URL synced with active profile & tab for shareable links
   useEffect(() => {

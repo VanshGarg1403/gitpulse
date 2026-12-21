@@ -1,4 +1,6 @@
 import type {
+  GitHubUser,
+  IssueSummary,
   PrSnapshot,
   PrUpdateEvent,
   PullRequestSummary,
@@ -10,7 +12,34 @@ const RECENT_KEY = 'pr-pulse:recent-users';
 const WATCHLIST_KEY = 'pr-pulse:watchlist';
 const SNAPSHOT_PREFIX = 'pr-pulse:snapshot:';
 const EVENTS_PREFIX = 'pr-pulse:events:';
+const CACHE_PREFIX = 'pr-pulse:cache:';
 const THEME_KEY = 'pr-pulse:theme';
+
+export interface CachedProfileData {
+  user: GitHubUser;
+  prs: PullRequestSummary[];
+  totalCount: number;
+  issues: IssueSummary[];
+  issuesTotalCount: number;
+  cachedAt: string;
+}
+
+export function loadCachedProfile(username: string): CachedProfileData | null {
+  try {
+    const raw = localStorage.getItem(CACHE_PREFIX + username.toLowerCase());
+    return raw ? (JSON.parse(raw) as CachedProfileData) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedProfile(username: string, data: CachedProfileData): void {
+  try {
+    localStorage.setItem(CACHE_PREFIX + username.toLowerCase(), JSON.stringify(data));
+  } catch {
+    // ignore quota exceeded
+  }
+}
 
 export function loadWatchlist(): WatchlistEntry[] {
   try {
