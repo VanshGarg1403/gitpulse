@@ -19,6 +19,7 @@ import { type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } f
 import { ActivityPanel } from './components/ActivityPanel';
 import { IssueCard } from './components/IssueCard';
 import { IssueDetailDrawer } from './components/IssueDetailDrawer';
+import { LeaderboardView } from './components/LeaderboardView';
 import { MaintainersView } from './components/MaintainersView';
 import { PrCard } from './components/PrCard';
 import { PrDetailDrawer } from './components/PrDetailDrawer';
@@ -35,7 +36,7 @@ type SortOption = 'updated' | 'newest' | 'comments' | 'unread';
 type ViewMode = 'list' | 'repos';
 type SectionTab = 'prs' | 'issues';
 type IssueStateFilter = 'all' | 'open' | 'closed';
-type AppMode = 'profiles' | 'maintainers';
+type AppMode = 'profiles' | 'maintainers' | 'leaderboard';
 
 export default function App() {
   const tracker = usePrTracker();
@@ -43,6 +44,7 @@ export default function App() {
   const [inputUser, setInputUser] = useState('');
   const [appMode, setAppMode] = useState<AppMode>('profiles');
   const [orgTarget, setOrgTarget] = useState('');
+  const [leaderboardTarget, setLeaderboardTarget] = useState('');
   const [activeSection, setActiveSection] = useState<SectionTab>('prs');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [issueStateFilter, setIssueStateFilter] = useState<IssueStateFilter>('all');
@@ -88,6 +90,12 @@ export default function App() {
     const urlOrg = params.get('org')?.trim();
     const urlUser = params.get('user')?.trim();
     const urlTab = params.get('tab');
+    if (urlMode === 'leaderboard' || params.get('repo')) {
+      setAppMode('leaderboard');
+      const urlRepo = params.get('repo')?.trim() || urlOrg;
+      if (urlRepo) setLeaderboardTarget(urlRepo);
+      return;
+    }
     if (urlMode === 'maintainers' || urlOrg) {
       setAppMode('maintainers');
       if (urlOrg) setOrgTarget(urlOrg);
@@ -106,6 +114,12 @@ export default function App() {
   // Keep URL synced with active mode/profile/org for shareable links
   useEffect(() => {
     const params = new URLSearchParams();
+    if (appMode === 'leaderboard') {
+      params.set('mode', 'leaderboard');
+      if (leaderboardTarget) params.set('repo', leaderboardTarget);
+      window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+      return;
+    }
     if (appMode === 'maintainers') {
       params.set('mode', 'maintainers');
       if (orgTarget) params.set('org', orgTarget);
@@ -116,7 +130,7 @@ export default function App() {
     params.set('user', tracker.user.login);
     params.set('tab', activeSection);
     window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
-  }, [appMode, orgTarget, tracker.user, activeSection]);
+  }, [appMode, orgTarget, leaderboardTarget, tracker.user, activeSection]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -306,6 +320,17 @@ export default function App() {
               >
                 Maintainers
               </button>
+              <button
+                type="button"
+                onClick={() => setAppMode('leaderboard')}
+                className={`cursor-pointer rounded-md px-2.5 py-1 transition-colors ${
+                  appMode === 'leaderboard'
+                    ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                    : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                Leaderboard
+              </button>
             </nav>
           </div>
 
@@ -387,7 +412,24 @@ export default function App() {
       </header>
 
       <main id="main-content" className="mx-auto max-w-6xl space-y-4 px-4 py-6 sm:px-6">
-        {appMode === 'maintainers' ? (
+        {appMode === 'leaderboard' ? (
+          <LeaderboardView
+            initialTarget={leaderboardTarget}
+            defaultHighlightUser={tracker.user?.login ?? ''}
+            onRateLimit={tracker.handleRateLimit}
+            onOpenTokenModal={() => setTokenModalOpen(true)}
+            onTargetChange={setLeaderboardTarget}
+            onTrackUser={(login) => {
+              setAppMode('profiles');
+              setInputUser(login);
+              setActiveSection('prs');
+              setStatusFilter('all');
+              setRepoFilter('all');
+              setSearchQuery('');
+              void tracker.loadProfile(login);
+            }}
+          />
+        ) : appMode === 'maintainers' ? (
           <MaintainersView
             initialTarget={orgTarget}
             hasToken={Boolean(ghToken)}

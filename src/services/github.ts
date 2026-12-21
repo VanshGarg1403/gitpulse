@@ -1,6 +1,8 @@
 import type {
+  ContributorStat,
   GitHubUser,
   IssueSummary,
+  LeaderboardResult,
   MaintainerEntry,
   MergedPrRef,
   OrgScanResult,
@@ -626,6 +628,94 @@ export async function fetchOrgMaintainers(
     cacheHits,
     maintainers,
     repos,
+    scannedAt: new Date().toISOString(),
+  };
+}
+
+const KNOWN_BOT_LOGINS = new Set([
+  'dependabot',
+  'dependabot[bot]',
+  'renovate',
+  'renovate[bot]',
+  'github-actions[bot]',
+  'codecov[bot]',
+  'snyk-bot',
+  'allcontributors[bot]',
+  'pre-commit-ci[bot]',
+  'greenkeeper[bot]',
+  'submittybot',
+  'mergify[bot]',
+  'copilot-swe-agent[bot]',
+]);
+
+export function isBotLogin(login: string): boolean {
+  const lower = login.toLowerCase();
+  return lower.endsWith('[bot]') || lower.endsWith('-bot') || KNOWN_BOT_LOGINS.has(lower);
+}
+
+/**
+ * Pure aggregator for Merged vs. Open PR contributor leaderboard.
+ */
+export function aggregateContributors(items: RawSearchItem[]): ContributorStat[] {
+  const byLogin = new Map<string, ContributorStat>();
+
+  for (const item of items) {
+    const author = item.user ?? FALLBACK_AUTHOR;
+    const status = deriveStatus(item);
+    let stat = byLogin.get(author.login);
+    if (!stat) {
+      stat = {
+        login: author.login,
+        avatar_url: author.avatar_url,
+        html_url: author.html_url,
+        merged: 0,
+        open: 0,
+        closed: 0,
+        total: 0,
+        isBot: isBotLogin(author.login),
+      };
+      byLogin.set(author.login, stat);
+    }
+
+    if (status === 'merged') stat.merged += 1;
+    else if (status === 'open' || status === 'draft') stat.open += 1;
+    else stat.closed += 1;
+    stat.total += 1;
+  }
+
+  return Array.from(byLogin.values())
+    .filter((s) => s.merged > 0 || s.open > 0)
+    .sort((a, b) => {
+      if (b.merged !== a.merged) return b.merged - a.merged;
+      if (b.open !== a.open) return b.open - a.open;
+      return a.login.localeCompare(b.login);
+    });
+}
+
+/**
+ * Fetches the latest 100 PRs for a GitHub repo or org (1 Search API call!)
+ * and computes a live Merged vs. Open contributor leaderboard.
+ */
+export async function fetchRepoLeaderboard(
+  target: string,
+  isRepo: boolean,
+  onRateLimit?: (info: RateLimitInfo) => void
+): Promise<LeaderboardResult> {
+  const qualifier = isRepo ? `repo:${target}` : `org:${target}`;
+  const q = encodeURIComponent(`is:pr ${qualifier}`);
+  const data = await ghFetch<RawSearchResponse>(
+    `/search/issues?q=${q}&sort=updated&order=desc&per_page=100&page=1`,
+    'search',
+    onRateLimit
+  );
+
+  const items = Array.isArray(data.items) ? data.items : [];
+  return {
+    target,
+    isRepo,
+    scannedCount: items.length,
+    totalFound: typeof data.total_count === 'number' ? data.total_count : items.length,
+    contributors: aggregateContributors(items),
     scannedAt: new Date().toISOString(),
   };
 }

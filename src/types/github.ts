@@ -185,4 +185,24 @@ export interface OrgScanResult {
   scannedAt: string;
 }
 
+export interface ContributorStat {
+  login: string;
+  avatar_url: string;
+  html_url: string;
+  merged: number;
+  open: number;
+  closed: number;
+  total: number;
+  isBot: boolean;
+}
+
+export interface LeaderboardResult {
+  target: string;
+  isRepo: boolean;
+  scannedCount: number;
+  totalFound: number;
+  contributors: ContributorStat[];
+  scannedAt: string;
+}
+
 

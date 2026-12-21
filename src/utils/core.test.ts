@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { getContrastText, normalizeGitHubUsername, normalizeOrgOrRepo } from './format.ts';
 import { dedupeEvents, diffIssues, diffPullRequests, mergeById } from './storage.ts';
-import { aggregateMaintainers, deriveStatus, encodeRepoPath, parseRepoFullName } from '../services/github.ts';
+import {
+  aggregateContributors,
+  aggregateMaintainers,
+  deriveStatus,
+  encodeRepoPath,
+  isBotLogin,
+  parseRepoFullName,
+} from '../services/github.ts';
 import type { IssueSummary, PullRequestSummary } from '../types/github.ts';
 
 function makePr(overrides: Partial<PullRequestSummary> = {}): PullRequestSummary {
@@ -197,5 +204,42 @@ describe('maintainers', () => {
     assert.deepEqual(res.maintainers[0].repos, ['org/repo-a', 'org/repo-b']);
     assert.equal(res.maintainers[0].recentPrs[0].id, 2);
     assert.deepEqual(res.repos, ['org/repo-a', 'org/repo-b']);
+  });
+});
+
+describe('leaderboard', () => {
+  it('detects common bots accurately', () => {
+    assert.equal(isBotLogin('dependabot[bot]'), true);
+    assert.equal(isBotLogin('SubmittyBot'), true);
+    assert.equal(isBotLogin('snyk-bot'), true);
+    assert.equal(isBotLogin('VanshGarg1403'), false);
+  });
+
+  it('aggregates merged vs open PRs sorted by merged desc then open desc', () => {
+    const base = {
+      title: 'pr',
+      body: null,
+      html_url: 'u',
+      repository_url: 'https://api.github.com/repos/Submitty/Submitty',
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+      closed_at: null,
+      comments: 0,
+      labels: [],
+    };
+    const stats = aggregateContributors([
+      { ...base, id: 1, number: 1, state: 'closed', pull_request: { merged_at: '2026-01-02T00:00:00Z' }, user: { login: 'alice', avatar_url: '', html_url: '' } },
+      { ...base, id: 2, number: 2, state: 'open', draft: false, user: { login: 'alice', avatar_url: '', html_url: '' } },
+      { ...base, id: 3, number: 3, state: 'open', draft: false, user: { login: 'bob', avatar_url: '', html_url: '' } },
+      { ...base, id: 4, number: 4, state: 'open', draft: false, user: { login: 'bob', avatar_url: '', html_url: '' } },
+      { ...base, id: 5, number: 5, state: 'closed', pull_request: { merged_at: null }, user: { login: 'closedOnly', avatar_url: '', html_url: '' } },
+    ]);
+    assert.equal(stats.length, 2);
+    assert.equal(stats[0].login, 'alice');
+    assert.equal(stats[0].merged, 1);
+    assert.equal(stats[0].open, 1);
+    assert.equal(stats[1].login, 'bob');
+    assert.equal(stats[1].merged, 0);
+    assert.equal(stats[1].open, 2);
   });
 });
