@@ -7,7 +7,6 @@ import {
   GitPullRequestClosed,
   GitPullRequestDraft,
   Layers,
-  ExternalLink,
 } from 'lucide-react';
 import type { PrStatus } from '../types/github';
 
@@ -21,11 +20,11 @@ interface StatsBarProps {
   draft: number;
   repos: number;
   unread: number;
-  issuesCount: number | null;
-  username: string;
-  isDemo: boolean;
+  issuesTotal: number;
+  activeSection: 'prs' | 'issues';
   activeFilter: StatusFilter;
   onSelectFilter: (filter: StatusFilter) => void;
+  onSelectIssues: () => void;
 }
 
 export function StatsBar({
@@ -36,11 +35,11 @@ export function StatsBar({
   draft,
   repos,
   unread,
-  issuesCount,
-  username,
-  isDemo,
+  issuesTotal,
+  activeSection,
   activeFilter,
   onSelectFilter,
+  onSelectIssues,
 }: StatsBarProps) {
   const filterCards: Array<{
     key: StatusFilter;
@@ -58,12 +57,12 @@ export function StatsBar({
     { key: 'unread', label: 'Unread', value: unread, color: 'text-accent', badgeBg: 'bg-accent/14 text-accent', Icon: BellDot },
   ];
 
-  const issuesHref = `https://github.com/search?q=${encodeURIComponent(`is:issue author:${username}`)}&type=issues`;
+  const issuesSelected = activeSection === 'issues';
 
   return (
     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
       {filterCards.map((item) => {
-        const isSelected = activeFilter === item.key;
+        const isSelected = activeSection === 'prs' && activeFilter === item.key;
         const Icon = item.Icon;
         return (
           <button
@@ -89,27 +88,26 @@ export function StatsBar({
         );
       })}
 
-      {/* Issues Raised Card */}
-      <a
-        href={isDemo ? 'https://github.com/issues' : issuesHref}
-        target="_blank"
-        rel="noreferrer"
-        title={`View issues raised by @${username} on GitHub`}
-        className="group rounded-2xl border border-amber-500/25 bg-gradient-to-br from-surface to-amber-500/[0.06] p-3.5 text-left shadow-xs transition-all duration-150 hover:-translate-y-0.5 hover:border-amber-500/55"
+      {/* Issues Raised Card — switches to in-app Issues view */}
+      <button
+        type="button"
+        onClick={onSelectIssues}
+        className={`group rounded-2xl border p-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 ${
+          issuesSelected
+            ? 'border-amber-500 bg-amber-500/12 shadow-[0_0_0_1px_#f59e0b]'
+            : 'border-amber-500/25 bg-gradient-to-br from-surface to-amber-500/[0.06] shadow-xs hover:border-amber-500/55'
+        }`}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-fg-subtle">
-            Issues
-            <ExternalLink className="h-2.5 w-2.5 opacity-0 transition-opacity group-hover:opacity-100" />
-          </span>
+          <span className="text-[11px] font-medium text-fg-subtle">Issues</span>
           <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-500/15 text-amber-500 dark:text-amber-400">
             <CircleDot className="h-3.5 w-3.5" />
           </span>
         </div>
         <div className="mt-2 text-2xl font-bold tracking-tight tabular-nums text-amber-600 dark:text-amber-400">
-          {issuesCount === null ? '—' : issuesCount}
+          {issuesTotal}
         </div>
-      </a>
+      </button>
 
       {/* Repos Card */}
       <div className="rounded-2xl border border-border bg-surface/90 p-3.5 text-left shadow-xs">

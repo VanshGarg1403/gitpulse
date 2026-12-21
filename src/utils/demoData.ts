@@ -1,5 +1,6 @@
 import type {
   GitHubUser,
+  IssueSummary,
   PrUpdateEvent,
   PullRequestDetail,
   PullRequestSummary,
@@ -10,8 +11,6 @@ import type {
 const minsAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
-
-export const DEMO_ISSUES_COUNT = 19;
 
 export const DEMO_USER: GitHubUser = {
   login: 'octocat-demo',
@@ -180,6 +179,98 @@ export const DEMO_EVENTS: PrUpdateEvent[] = [
     toStatus: 'merged',
   },
 ];
+
+export const DEMO_ISSUES: IssueSummary[] = [
+  {
+    id: 2001,
+    number: 814,
+    title: 'Memory leak when unmounting suspended route boundary',
+    body: 'After navigating away from a suspended route in dev mode, the abort listener stays attached to the router cache.\n\n### Steps to reproduce\n1. Open `/dashboard` with artificial 500ms delay\n2. Navigate back before Suspense resolves\n3. Check retained listeners in Chrome DevTools',
+    html_url: 'https://github.com/vercel/next.js',
+    repository_url: 'https://api.github.com/repos/vercel/next.js',
+    repoFullName: 'vercel/next.js',
+    repoOwner: 'vercel',
+    repoName: 'next.js',
+    state: 'open',
+    created_at: daysAgo(3),
+    updated_at: minsAgo(40),
+    closed_at: null,
+    comments: 4,
+    labels: [
+      { id: 10, name: 'bug', color: 'd73a4a', description: null },
+      { id: 11, name: 'needs triage', color: 'fbca04', description: null },
+    ],
+    user: { login: DEMO_USER.login, avatar_url: DEMO_USER.avatar_url, html_url: DEMO_USER.html_url },
+  },
+  {
+    id: 2002,
+    number: 512,
+    title: 'Feature request: export resolved theme tokens from CSS plugin',
+    body: 'It would be really useful to inspect resolved CSS variable tokens programmatically when generating chart palettes.',
+    html_url: 'https://github.com/tailwindlabs/tailwindcss',
+    repository_url: 'https://api.github.com/repos/tailwindlabs/tailwindcss',
+    repoFullName: 'tailwindlabs/tailwindcss',
+    repoOwner: 'tailwindlabs',
+    repoName: 'tailwindcss',
+    state: 'open',
+    created_at: daysAgo(6),
+    updated_at: hoursAgo(8),
+    closed_at: null,
+    comments: 7,
+    labels: [{ id: 12, name: 'enhancement', color: 'a2eeef', description: null }],
+    user: { login: DEMO_USER.login, avatar_url: DEMO_USER.avatar_url, html_url: DEMO_USER.html_url },
+  },
+  {
+    id: 2003,
+    number: 279,
+    title: 'docs: add migration notes for Vite 6 environment API',
+    body: 'The environment API page could use a short before/after example for custom SSR plugins.',
+    html_url: 'https://github.com/vitejs/vite',
+    repository_url: 'https://api.github.com/repos/vitejs/vite',
+    repoFullName: 'vitejs/vite',
+    repoOwner: 'vitejs',
+    repoName: 'vite',
+    state: 'closed',
+    created_at: daysAgo(12),
+    updated_at: daysAgo(5),
+    closed_at: daysAgo(5),
+    comments: 2,
+    labels: [{ id: 13, name: 'documentation', color: '0075ca', description: null }],
+    user: { login: DEMO_USER.login, avatar_url: DEMO_USER.avatar_url, html_url: DEMO_USER.html_url },
+  },
+];
+
+export function getDemoIssueComments(issue: IssueSummary): TimelineItem[] {
+  return [
+    {
+      id: `demo-ic1-${issue.id}`,
+      kind: 'comment',
+      author: {
+        login: 'maintainer-alex',
+        avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4',
+        html_url: 'https://github.com',
+      },
+      body:
+        issue.state === 'closed'
+          ? 'Great catch! Updated the docs in #284 and closing this issue.'
+          : 'Thanks for the detailed repro — I can confirm this happens on main as well.',
+      created_at: issue.updated_at,
+      html_url: issue.html_url,
+    },
+    {
+      id: `demo-ic2-${issue.id}`,
+      kind: 'comment',
+      author: {
+        login: DEMO_USER.login,
+        avatar_url: DEMO_USER.avatar_url,
+        html_url: DEMO_USER.html_url,
+      },
+      body: 'Happy to submit a PR once we agree on the preferred fix!',
+      created_at: hoursAgo(5),
+      html_url: issue.html_url,
+    },
+  ];
+}
 
 export function getDemoActivity(pr: PullRequestSummary): {
   detail: PullRequestDetail;

@@ -122,3 +122,29 @@ export interface WatchlistEntry {
   savedAt: string;
 }
 
+export type IssueStatus = 'open' | 'closed';
+
+export interface IssueSummary {
+  id: number;
+  number: number;
+  title: string;
+  body: string | null;
+  html_url: string;
+  repository_url: string;
+  repoFullName: string;
+  repoOwner: string;
+  repoName: string;
+  state: IssueStatus;
+  created_at: string;
+  updated_at: string;
+  closed_at: string | null;
+  comments: number;
+  labels: PrLabel[];
+  user: {
+    login: string;
+    avatar_url: string;
+    html_url: string;
+  };
+}
+
+

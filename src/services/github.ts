@@ -1,5 +1,6 @@
 import type {
   GitHubUser,
+  IssueSummary,
   PrLabel,
   PrStatus,
   PullRequestDetail,
@@ -184,17 +185,64 @@ export async function fetchUserPullRequests(
   };
 }
 
-export async function fetchUserIssuesCount(
+export async function fetchUserIssues(
   username: string,
+  page = 1,
+  perPage = 100,
   onRateLimit?: (info: RateLimitInfo) => void
-): Promise<number> {
+): Promise<{ items: IssueSummary[]; totalCount: number }> {
   const q = encodeURIComponent(`is:issue author:${username}`);
   const data = await ghFetch<RawSearchResponse>(
-    `/search/issues?q=${q}&per_page=1`,
+    `/search/issues?q=${q}&sort=updated&order=desc&per_page=${perPage}&page=${page}`,
     'search',
     onRateLimit
   );
-  return data.total_count;
+  return {
+    items: data.items.map((item) => {
+      const { repoFullName, repoOwner, repoName } = parseRepoFullName(item.repository_url);
+      return {
+        id: item.id,
+        number: item.number,
+        title: item.title,
+        body: item.body,
+        html_url: item.html_url,
+        repository_url: item.repository_url,
+        repoFullName,
+        repoOwner,
+        repoName,
+        state: item.state,
+        created_at: item.created_at,
+        updated_at: item.updated_at,
+        closed_at: item.closed_at,
+        comments: item.comments,
+        labels: item.labels ?? [],
+        user: item.user,
+      };
+    }),
+    totalCount: data.total_count,
+  };
+}
+
+export async function fetchIssueComments(
+  repoFullName: string,
+  number: number,
+  onRateLimit?: (info: RateLimitInfo) => void
+): Promise<TimelineItem[]> {
+  const comments = await ghFetch<RawIssueComment[]>(
+    `/repos/${repoFullName}/issues/${number}/comments?per_page=100`,
+    'core',
+    onRateLimit
+  );
+  return comments
+    .map((c) => ({
+      id: `issue-comment-${c.id}`,
+      kind: 'comment' as const,
+      author: c.user ?? FALLBACK_AUTHOR,
+      body: c.body,
+      created_at: c.created_at,
+      html_url: c.html_url,
+    }))
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 }
 
 interface RawPrDetail {

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchGitHubUser,
-  fetchUserIssuesCount,
+  fetchUserIssues,
   fetchUserPullRequests,
   GitHubApiError,
 } from '../services/github';
 import type {
   GitHubUser,
+  IssueSummary,
   PollIntervalMs,
   PrUpdateEvent,
   PullRequestSummary,
@@ -16,7 +17,7 @@ import type {
 } from '../types/github';
 import {
   DEMO_EVENTS,
-  DEMO_ISSUES_COUNT,
+  DEMO_ISSUES,
   DEMO_PRS,
   DEMO_UNREAD,
   DEMO_USER,
@@ -38,7 +39,10 @@ export function usePrTracker() {
   const [user, setUser] = useState<GitHubUser | null>(null);
   const [prs, setPrs] = useState<PullRequestSummary[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [issuesCount, setIssuesCount] = useState<number | null>(null);
+  const [issues, setIssues] = useState<IssueSummary[]>([]);
+  const [issuesTotalCount, setIssuesTotalCount] = useState(0);
+  const [issuesPage, setIssuesPage] = useState(1);
+  const [loadingMoreIssues, setLoadingMoreIssues] = useState(false);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -81,12 +85,12 @@ export function usePrTracker() {
       }
 
       try {
-        const [profile, prRes, fetchedIssues] = await Promise.all([
+        const [profile, prRes, issuesRes] = await Promise.all([
           isSameUser && opts.silent ? Promise.resolve(null) : fetchGitHubUser(target, handleRateLimit),
           fetchUserPullRequests(target, 1, 100, handleRateLimit),
           isSameUser && opts.silent
             ? Promise.resolve(null)
-            : fetchUserIssuesCount(target, handleRateLimit).catch(() => null),
+            : fetchUserIssues(target, 1, 100, handleRateLimit).catch(() => null),
         ]);
 
         const prevSnap = loadSnapshots(target);
@@ -134,10 +138,14 @@ export function usePrTracker() {
         }
         setPrs(prRes.items);
         setTotalCount(prRes.totalCount);
-        if (fetchedIssues !== null) {
-          setIssuesCount(fetchedIssues);
+        if (issuesRes !== null) {
+          setIssues(issuesRes.items);
+          setIssuesTotalCount(issuesRes.totalCount);
+          setIssuesPage(1);
         } else if (!isSameUser) {
-          setIssuesCount(null);
+          setIssues([]);
+          setIssuesTotalCount(0);
+          setIssuesPage(1);
         }
         setPage(1);
         setUsername(target);
@@ -178,12 +186,35 @@ export function usePrTracker() {
     }
   }, [handleRateLimit, loadingMore, page, prs.length, totalCount]);
 
+  const loadMoreIssues = useCallback(async () => {
+    if (!activeUserRef.current || isDemoRef.current || loadingMoreIssues) return;
+    if (issues.length >= issuesTotalCount) return;
+
+    setLoadingMoreIssues(true);
+    try {
+      const nextPage = issuesPage + 1;
+      const res = await fetchUserIssues(activeUserRef.current, nextPage, 100, handleRateLimit);
+      setIssues((prev) => {
+        const seen = new Set(prev.map((i) => i.id));
+        const unique = res.items.filter((i) => !seen.has(i.id));
+        return [...prev, ...unique];
+      });
+      setIssuesPage(nextPage);
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error('Failed to load more issues'));
+    } finally {
+      setLoadingMoreIssues(false);
+    }
+  }, [handleRateLimit, issues.length, issuesPage, issuesTotalCount, loadingMoreIssues]);
+
   const loadDemo = useCallback(() => {
     setError(null);
     setUser(DEMO_USER);
     setPrs(DEMO_PRS);
     setTotalCount(DEMO_PRS.length);
-    setIssuesCount(DEMO_ISSUES_COUNT);
+    setIssues(DEMO_ISSUES);
+    setIssuesTotalCount(DEMO_ISSUES.length);
+    setIssuesPage(1);
     setPage(1);
     setUsername(DEMO_USER.login);
     activeUserRef.current = DEMO_USER.login;
@@ -344,7 +375,10 @@ export function usePrTracker() {
     user,
     prs,
     totalCount,
-    issuesCount,
+    issues,
+    issuesTotalCount,
+    hasMoreIssues: issues.length < issuesTotalCount,
+    loadingMoreIssues,
     hasMore: prs.length < totalCount,
     loading,
     refreshing,
@@ -368,6 +402,7 @@ export function usePrTracker() {
     handleRateLimit,
     loadProfile,
     loadMore,
+    loadMoreIssues,
     loadDemo,
     refresh,
     markPrRead,

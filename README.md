@@ -1,19 +1,16 @@
-# PR Pulse
+# GitPulse
 
-A fast React + Vite + Tailwind dashboard that tracks all public Pull Requests for any GitHub profile — showing their repositories, statuses, comments, reviews, and live unread update notifications.
+A React + Vite + Tailwind dashboard that tracks public **Pull Requests**, **Issues raised**, repositories, statuses, comments, reviews, and live unread updates for any GitHub profile — right in the browser, zero setup required.
+
+**Live:** [https://pr-pulse-blush.vercel.app/](https://pr-pulse-blush.vercel.app/)
 
 ## Features
 
-- **Public GitHub Profile Lookup**: Fetches profile details and all authored PRs (with pagination) using the public GitHub REST & Search APIs — no token required.
-- **Repository Grouping & Views**: Switch between a flat **List** view and **By Repo** grouped view, filter by status (`Open`, `Merged`, `Closed`, `Draft`, `Unread`), repository, or search query.
-- **Live Update Detection & Auto-Polling**: Stores a per-profile baseline snapshot in `localStorage`. On each poll (`1m`–`10m` or `Off`) or manual refresh, it detects:
-  - Newly opened PRs
-  - Status changes (e.g., `open` → `merged`, `draft` → `open`)
-  - New comments (`+N comments`)
-  - Other PR updates
-- **Updates Timeline Drawer**: Review all detected changes in one place and jump directly to any PR.
-- **PR Detail Drawer**: Lazy-loads diff stats (`+add/-del`), branch refs, conversation comments, reviews (`Approved`, `Changes requested`, `Commented`), and inline review comments.
-- **Demo Mode**: Explore the UI or simulate live PR updates without spending API quota.
+- **Public GitHub Profile Lookup**: Fetches profile info, authored PRs, and raised issues (with pagination) using GitHub's public REST & Search APIs — no token required.
+- **In-App Pull Requests & Issues Views**: Switch between **Pull Requests** and **Issues** directly in the web app, with status/repo/search filters, **List** and **By Repo** views, and slide-over detail drawers with full descriptions and comments.
+- **One-Click Watchlist**: Save GitHub profiles to your browser's watchlist and re-check them anytime with a single click.
+- **Live Update Detection & Auto-Polling**: Stores baseline PR snapshots in `localStorage` to highlight new PRs, status changes (`open → merged`), and comment deltas (`+N comments`).
+- **Demo Mode**: Explore the full UI and simulate live updates without spending API quota.
 - **Dark / Light Theme** with persisted preference.
 
 ## Getting Started
@@ -29,6 +26,6 @@ Build for production:
 npm run build
 ```
 
-## Note on GitHub Rate Limits
+## GitHub Rate Limits
 
-Because this app uses unauthenticated public GitHub API requests, GitHub limits core REST requests to **60/hour** and Search requests to **10/minute** per IP. PR Pulse minimizes requests (2 calls per profile load, lazy-loaded and cached PR timelines) and displays remaining quota in the profile header.
+Unauthenticated public API requests are limited to **60 core req/hr** and **10 search req/min** per IP. GitPulse caches PR/issue timelines and displays your remaining quota in the profile header.
