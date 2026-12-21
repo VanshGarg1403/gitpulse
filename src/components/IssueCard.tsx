@@ -1,7 +1,8 @@
 import { CheckCircle2, CircleDot, ExternalLink, MessageSquare } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import type { IssueSummary } from '../types/github';
 import { getContrastText, timeAgo } from '../utils/format';
+import { handleSpotlightMove } from '../utils/spotlight';
 
 interface IssueCardProps {
   issue: IssueSummary;
@@ -25,7 +26,9 @@ export function IssueCard({ issue, showRepo = true, onSelect }: IssueCardProps) 
       tabIndex={0}
       onClick={() => onSelect(issue)}
       onKeyDown={handleKeyDown}
-      className="cv-auto group relative cursor-pointer rounded-xl border border-border bg-surface p-4 transition-[border-color,background-color] duration-150 hover:border-issue/50 hover:bg-surface-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-issue focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+      onPointerMove={handleSpotlightMove}
+      style={{ '--glow-color': isOpen ? 'var(--issue)' : 'var(--pr-merged)' } as CSSProperties}
+      className="spotlight-card cv-auto group relative cursor-pointer rounded-xl border border-border bg-surface p-4 transition-[border-color,background-color] duration-150 hover:border-issue/50 hover:bg-surface-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-issue focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
     >
       <div className="flex items-start gap-3">
         <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-canvas/70">

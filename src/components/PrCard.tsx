@@ -1,7 +1,8 @@
 import { Check, ExternalLink, MessageSquare, Sparkles } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import type { PullRequestSummary, UnreadInfo } from '../types/github';
 import { getContrastText, timeAgo } from '../utils/format';
+import { handleSpotlightMove } from '../utils/spotlight';
 import { StatusIcon } from './StatusBadge';
 
 interface PrCardProps {
@@ -20,13 +21,25 @@ export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: Pr
     }
   };
 
+  const glowColor = unread
+    ? 'var(--accent)'
+    : pr.status === 'open'
+      ? 'var(--pr-open)'
+      : pr.status === 'merged'
+        ? 'var(--pr-merged)'
+        : pr.status === 'closed'
+          ? 'var(--pr-closed)'
+          : 'var(--pr-draft)';
+
   return (
     <article
       role="button"
       tabIndex={0}
       onClick={() => onSelect(pr)}
       onKeyDown={handleKeyDown}
-      className={`cv-auto group relative cursor-pointer rounded-xl border p-4 transition-[border-color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
+      onPointerMove={handleSpotlightMove}
+      style={{ '--glow-color': glowColor } as CSSProperties}
+      className={`spotlight-card cv-auto group relative cursor-pointer rounded-xl border p-4 transition-[border-color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
         unread
           ? 'border-accent/45 bg-accent/[0.06] hover:border-accent/80 hover:bg-accent/[0.09]'
           : 'border-border bg-surface hover:border-fg-subtle/55 hover:bg-surface-elevated/60'

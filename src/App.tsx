@@ -15,7 +15,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityPanel } from './components/ActivityPanel';
 import { IssueCard } from './components/IssueCard';
 import { IssueDetailDrawer } from './components/IssueDetailDrawer';
@@ -27,6 +27,7 @@ import { usePrTracker } from './hooks/usePrTracker';
 import { GitHubApiError, setAuthToken } from './services/github';
 import type { IssueSummary, PollIntervalMs, PullRequestSummary } from './types/github';
 import { formatCountdown, timeAgo } from './utils/format';
+import { handleSpotlightMove } from './utils/spotlight';
 import { loadTheme, loadToken, saveTheme, saveToken } from './utils/storage';
 
 type SortOption = 'updated' | 'newest' | 'comments' | 'unread';
@@ -523,7 +524,11 @@ export default function App() {
                 {/* Right column: floating live preview card stack */}
                 <div className="relative hidden lg:col-span-5 lg:block" aria-hidden="true">
                   <div className="animate-float space-y-3">
-                    <div className="rounded-2xl border border-accent/35 bg-surface-elevated/85 p-4 shadow-2xl shadow-black/40 backdrop-blur-md">
+                    <div
+                      onPointerMove={handleSpotlightMove}
+                      style={{ '--glow-color': 'var(--pr-open)', '--glow-color-alt': 'var(--accent)' } as CSSProperties}
+                      className="spotlight-card rounded-2xl border border-accent/35 bg-surface-elevated/85 p-4 shadow-2xl shadow-black/40 backdrop-blur-md"
+                    >
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-mono text-fg-muted">prod/probably-fine #420</span>
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-issue/15 px-2.5 py-0.5 text-[11px] font-semibold text-issue">
@@ -542,7 +547,11 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="ml-6 rounded-2xl border border-pr-merged/35 bg-surface/90 p-4 shadow-xl shadow-black/30 backdrop-blur-md">
+                    <div
+                      onPointerMove={handleSpotlightMove}
+                      style={{ '--glow-color': 'var(--pr-merged)', '--glow-color-alt': 'var(--accent-secondary)' } as CSSProperties}
+                      className="spotlight-card ml-6 rounded-2xl border border-pr-merged/35 bg-surface/90 p-4 shadow-xl shadow-black/30 backdrop-blur-md"
+                    >
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-mono text-fg-muted">startup/monorepo #69</span>
                         <span className="rounded-full bg-pr-merged/15 px-2.5 py-0.5 text-[11px] font-semibold text-pr-merged">
@@ -554,7 +563,11 @@ export default function App() {
                       </p>
                     </div>
 
-                    <div className="mr-6 flex items-center justify-between rounded-2xl border border-border bg-surface/90 px-4 py-3 shadow-lg shadow-black/25 backdrop-blur-md">
+                    <div
+                      onPointerMove={handleSpotlightMove}
+                      style={{ '--glow-color': 'var(--issue)', '--glow-color-alt': 'var(--accent-secondary)' } as CSSProperties}
+                      className="spotlight-card mr-6 flex items-center justify-between rounded-2xl border border-border bg-surface/90 px-4 py-3 shadow-lg shadow-black/25 backdrop-blur-md"
+                    >
                       <div className="flex items-center gap-2.5">
                         <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-issue/15 text-issue">
                           <CircleDot className="h-4 w-4" />
@@ -577,18 +590,21 @@ export default function App() {
                 {
                   Icon: GitPullRequest,
                   tone: 'bg-accent/15 text-accent',
+                  glow: 'var(--accent)',
                   title: 'PRs & Reviews',
                   desc: 'Open, merged, closed, and draft pull requests with inline comments and diff stats.',
                 },
                 {
                   Icon: CircleDot,
                   tone: 'bg-issue/15 text-issue',
+                  glow: 'var(--issue)',
                   title: 'Issues In-App',
                   desc: 'Browse every issue someone raised without leaving the page — filterable by repo and state.',
                 },
                 {
                   Icon: Bookmark,
                   tone: 'bg-accent-secondary/15 text-accent-secondary',
+                  glow: 'var(--accent-secondary)',
                   title: 'One-Click Watchlist',
                   desc: 'Save favorite GitHub profiles and jump back to check unread updates anytime.',
                 },
@@ -597,7 +613,9 @@ export default function App() {
                 return (
                   <div
                     key={feat.title}
-                    className={`animate-fade-up stagger-${idx + 1} rounded-2xl border border-border bg-surface/85 p-5 transition-[border-color,background-color] duration-150 hover:border-accent/40 hover:bg-surface-elevated/50`}
+                    onPointerMove={handleSpotlightMove}
+                    style={{ '--glow-color': feat.glow } as CSSProperties}
+                    className={`spotlight-card animate-fade-up stagger-${idx + 1} rounded-2xl border border-border bg-surface/85 p-5 transition-[border-color,background-color] duration-150 hover:border-accent/40 hover:bg-surface-elevated/50`}
                   >
                     <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${feat.tone}`}>
                       <Icon className="h-4.5 w-4.5" aria-hidden="true" />
@@ -615,7 +633,11 @@ export default function App() {
         {tracker.user && (
           <>
             {/* Profile card & polling bar */}
-            <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4 sm:p-5">
+            <section
+              onPointerMove={handleSpotlightMove}
+              style={{ '--glow-color': 'var(--accent)', '--glow-color-alt': 'var(--accent-secondary)' } as CSSProperties}
+              className="spotlight-card flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4 sm:p-5"
+            >
               <div className="flex min-w-0 items-center gap-3.5">
                 <img
                   src={tracker.user.avatar_url}

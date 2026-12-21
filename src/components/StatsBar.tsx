@@ -8,7 +8,9 @@ import {
   GitPullRequestDraft,
   Layers,
 } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import type { PrStatus } from '../types/github';
+import { handleSpotlightMove } from '../utils/spotlight';
 
 export type StatusFilter = 'all' | PrStatus | 'unread';
 
@@ -51,14 +53,15 @@ export function StatsBar({
     value: number;
     color: string;
     iconBg: string;
+    glow: string;
     Icon: typeof Layers;
   }> = [
-    { key: 'all', label: 'All PRs', value: total, color: 'text-fg', iconBg: 'bg-fg/10 text-fg-muted', Icon: Layers },
-    { key: 'open', label: 'Open', value: open, color: 'text-pr-open', iconBg: 'bg-pr-open/14 text-pr-open', Icon: GitPullRequest },
-    { key: 'merged', label: 'Merged', value: merged, color: 'text-pr-merged', iconBg: 'bg-pr-merged/14 text-pr-merged', Icon: GitMerge },
-    { key: 'closed', label: 'Closed', value: closed, color: 'text-pr-closed', iconBg: 'bg-pr-closed/14 text-pr-closed', Icon: GitPullRequestClosed },
-    { key: 'draft', label: 'Draft', value: draft, color: 'text-pr-draft', iconBg: 'bg-pr-draft/14 text-pr-draft', Icon: GitPullRequestDraft },
-    { key: 'unread', label: 'Unread', value: unread, color: 'text-accent', iconBg: 'bg-accent/15 text-accent', Icon: BellDot },
+    { key: 'all', label: 'All PRs', value: total, color: 'text-fg', iconBg: 'bg-fg/10 text-fg-muted', glow: 'var(--accent)', Icon: Layers },
+    { key: 'open', label: 'Open', value: open, color: 'text-pr-open', iconBg: 'bg-pr-open/14 text-pr-open', glow: 'var(--pr-open)', Icon: GitPullRequest },
+    { key: 'merged', label: 'Merged', value: merged, color: 'text-pr-merged', iconBg: 'bg-pr-merged/14 text-pr-merged', glow: 'var(--pr-merged)', Icon: GitMerge },
+    { key: 'closed', label: 'Closed', value: closed, color: 'text-pr-closed', iconBg: 'bg-pr-closed/14 text-pr-closed', glow: 'var(--pr-closed)', Icon: GitPullRequestClosed },
+    { key: 'draft', label: 'Draft', value: draft, color: 'text-pr-draft', iconBg: 'bg-pr-draft/14 text-pr-draft', glow: 'var(--pr-draft)', Icon: GitPullRequestDraft },
+    { key: 'unread', label: 'Unread', value: unread, color: 'text-accent', iconBg: 'bg-accent/15 text-accent', glow: 'var(--accent)', Icon: BellDot },
   ];
 
   const issuesSelected = activeSection === 'issues';
@@ -79,7 +82,9 @@ export function StatsBar({
             type="button"
             aria-pressed={isSelected}
             onClick={() => onSelectFilter(item.key)}
-            className={`interactive-card cursor-pointer rounded-2xl border px-3 py-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
+            onPointerMove={handleSpotlightMove}
+            style={{ '--glow-color': item.glow } as CSSProperties}
+            className={`spotlight-card interactive-card cursor-pointer rounded-2xl border px-3 py-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
               isSelected
                 ? 'border-accent bg-accent/12 shadow-[0_0_24px_-8px_var(--accent)]'
                 : 'border-border bg-surface/90 hover:border-accent/45 hover:bg-surface-elevated/70'
@@ -103,7 +108,9 @@ export function StatsBar({
         type="button"
         aria-pressed={issuesSelected}
         onClick={onSelectIssues}
-        className={`interactive-card cursor-pointer rounded-2xl border px-3 py-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-issue focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
+        onPointerMove={handleSpotlightMove}
+        style={{ '--glow-color': 'var(--issue)' } as CSSProperties}
+        className={`spotlight-card interactive-card cursor-pointer rounded-2xl border px-3 py-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-issue focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
           issuesSelected
             ? 'border-issue bg-issue/12 shadow-[0_0_24px_-8px_var(--issue)]'
             : 'border-issue/30 bg-surface/90 hover:border-issue/65 hover:bg-issue/[0.06]'
@@ -125,8 +132,10 @@ export function StatsBar({
         type="button"
         aria-pressed={reposSelected}
         onClick={onSelectRepos}
+        onPointerMove={handleSpotlightMove}
+        style={{ '--glow-color': 'var(--accent-secondary)' } as CSSProperties}
         title="Group items by repository"
-        className={`interactive-card cursor-pointer rounded-2xl border px-3 py-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-secondary focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
+        className={`spotlight-card interactive-card cursor-pointer rounded-2xl border px-3 py-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-secondary focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
           reposSelected
             ? 'border-accent-secondary bg-accent-secondary/12 shadow-[0_0_24px_-8px_var(--accent-secondary)]'
             : 'border-accent-secondary/30 bg-surface/90 hover:border-accent-secondary/65 hover:bg-accent-secondary/[0.06]'
