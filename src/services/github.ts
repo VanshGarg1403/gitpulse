@@ -848,7 +848,164 @@ export function detectPastGsocMention(text?: string | null): string | null {
 export interface OrgAnalysisContext {
   orgLogin: string;
   orgName?: string | null;
+  orgLocation?: string | null;
   orgDomains: string[];
+  affiliatedTokens?: string[];
+  /** Normalized full names (lowercase) -> archive file label, extracted from org's GSoC docs repo */
+  gsocArchiveNames?: Record<string, string>;
+}
+
+/**
+ * Pure parser that scans file paths from an org's docs/website repo (e.g.
+ * `Submitty/submitty.github.io`) for GSoC participant pages such as
+ * `_docs/developer/google_summer_of_code/2026_Garvit_Khandelwal.md` or
+ * `gsoc/2025/ansh-jindal.md`, returning normalized names mapped to their source path.
+ */
+export function extractGsocArchiveEntries(paths: string[]): Record<string, string> {
+  const entries: Record<string, string> = {};
+  const ignoredWords = new Set([
+    'index',
+    'readme',
+    'template',
+    'applicant',
+    'application',
+    'proposal',
+    'ideas',
+    'project',
+    'projects',
+    'guide',
+    'getting',
+    'started',
+    'overview',
+    'gsoc',
+    'google',
+    'summer',
+    'code',
+    'report',
+    'final',
+    'midterm',
+    'mentor',
+    'mentors',
+  ]);
+
+  for (const rawPath of paths) {
+    const lowerPath = rawPath.toLowerCase();
+    if (!/(?:google[_-]?summer[_-]?of[_-]?code|gsoc)/i.test(lowerPath)) continue;
+    if (!/\.(?:md|mdx|html|rst|txt)$/i.test(lowerPath)) continue;
+
+    const fileName = rawPath.split('/').pop() ?? '';
+    const baseName = fileName.replace(/\.(?:md|mdx|html|rst|txt)$/i, '');
+
+    // Must contain a GSoC year (2015–2026) in filename or parent path
+    const hasYear =
+      /\b20(?:1[5-9]|2[0-6])\b/.test(lowerPath) ||
+      /(?:^|[_/-])20(?:1[5-9]|2[0-6])(?:[_/-]|$)/.test(lowerPath);
+    if (!hasYear) continue;
+
+    // Strip leading/trailing year and separators, split CamelCase (e.g. "FonNoel" -> "Fon Noel")
+    const stripped = baseName
+      .replace(/(?:^|[_-])20(?:1[5-9]|2[0-6])(?:[_-]|$)/g, ' ')
+      .replace(/[_-]+/g, ' ')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+
+    const words = stripped.split(' ').filter((w) => w.length >= 2 && !/^\d+$/.test(w));
+    if (words.length < 1 || words.length > 4) continue;
+    if (words.every((w) => ignoredWords.has(w))) continue;
+    // Require at least 2 words for a real full name (e.g. "ansh jindal", "garvit khandelwal")
+    // or a single PascalCase compound token split above into 2+ words
+    if (words.length < 2) continue;
+
+    const normalizedName = words.join(' ');
+    entries[normalizedName] = rawPath;
+  }
+
+  return entries;
+}
+
+function decodeBase64Utf8(base64: string): string {
+  try {
+    const clean = base64.replace(/\s+/g, '');
+    const binary = atob(clean);
+    const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  } catch {
+    return '';
+  }
+}
+
+const GENERIC_AFFILIATED_STOPWORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'open',
+  'source',
+  'software',
+  'project',
+  'org',
+  'center',
+  'department',
+  'computer',
+  'science',
+  'institute',
+  'university',
+  'college',
+  'foundation',
+  'association',
+  'corporation',
+  'company',
+  'research',
+  'labs',
+  'lab',
+  'mit', // avoid matching "submit", "permit" etc. unless word-bounded (handled by regex)
+]);
+
+/**
+ * Extracts affiliated institution names, acronyms, and academic domains from a
+ * repository README (e.g. "Rensselaer Polytechnic Institute", "RCOS", "rpi.edu").
+ * Zero hardcoding — works for any university-backed or foundation-backed repo.
+ */
+export function extractAffiliatedFromReadme(markdown: string): {
+  tokens: string[];
+  domains: string[];
+} {
+  const tokens = new Set<string>();
+  const domains = new Set<string>();
+  if (!markdown) return { tokens: [], domains: [] };
+
+  // 1. Academic (.edu / .ac.*) domains and their primary label (e.g. rpi.edu -> rpi)
+  const eduMatches = markdown.match(/\b(?:[a-z0-9-]+\.)+edu\b|\b(?:[a-z0-9-]+\.)+ac\.[a-z]{2}\b/gi) ?? [];
+  for (const raw of eduMatches) {
+    const domain = raw.toLowerCase();
+    // Keep root domain (e.g. compsci.rpi.edu -> rpi.edu)
+    const parts = domain.split('.');
+    const rootDomain =
+      parts[parts.length - 1] === 'edu' && parts.length >= 2
+        ? parts.slice(-2).join('.')
+        : parts.length >= 3
+          ? parts.slice(-3).join('.')
+          : domain;
+    domains.add(rootDomain);
+    const label = rootDomain.split('.')[0];
+    if (label && label.length >= 3 && !GENERIC_AFFILIATED_STOPWORDS.has(label)) {
+      tokens.add(label);
+    }
+  }
+
+  // 2. Institution phrases like "Rensselaer Polytechnic Institute" or "Rensselaer Center for Open Source Software (RCOS)"
+  const instRe =
+    /\b([A-Z][A-Za-z&'-]+(?:\s+(?:of|for|and|[A-Z][A-Za-z&'-]+)){0,5}\s+(?:University|Polytechnic\s+Institute|Institute|College|Foundation|Center\s+for\s+Open\s+Source(?:\s+Software)?))(?:\s*\(([A-Z]{2,8})\))?/g;
+  let match: RegExpExecArray | null;
+  while ((match = instRe.exec(markdown)) !== null) {
+    const phrase = match[1]?.trim().toLowerCase();
+    const acronym = match[2]?.trim().toLowerCase();
+    if (phrase && phrase.length >= 8) tokens.add(phrase);
+    if (acronym && acronym.length >= 3) tokens.add(acronym);
+  }
+
+  return { tokens: Array.from(tokens), domains: Array.from(domains) };
 }
 
 export interface ProfileSignalEvaluation {
@@ -860,7 +1017,8 @@ export interface ProfileSignalEvaluation {
 
 /**
  * Pure evaluator that checks a contributor's GitHub profile (`bio`, `company`,
- * `email`, `blog`, `publicOrgs`) for prior GSoC participation or employee/org affiliation.
+ * `location`, `email`, `blog`, `readmeSnippet`, `publicOrgs`) for prior GSoC
+ * participation or employee/org/institution affiliation.
  */
 export function analyzeProfileSignals(
   profile: ContributorProfileCheck,
@@ -877,13 +1035,23 @@ export function analyzeProfileSignals(
     const cleanName = orgContext.orgName.trim().toLowerCase();
     if (cleanName.length >= 3) orgTokens.add(cleanName);
     for (const part of cleanName.split(/[\s\-_/]+/)) {
-      if (part.length >= 4 && !['the', 'and', 'for', 'open', 'source', 'project', 'org'].includes(part)) {
+      if (part.length >= 4 && !GENERIC_AFFILIATED_STOPWORDS.has(part)) {
         orgTokens.add(part);
       }
     }
   }
 
+  const affiliatedTokens = new Set<string>(
+    (orgContext.affiliatedTokens ?? []).map((t) => t.trim().toLowerCase()).filter((t) => t.length >= 3)
+  );
+  const allOrgTokens = new Set<string>([...orgTokens, ...affiliatedTokens]);
+
   const orgDomains = orgContext.orgDomains.filter((d) => d && !GENERIC_EMAIL_DOMAINS.has(d));
+
+  const matchesToken = (text: string, token: string): boolean => {
+    const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(token)}(?:$|[^a-z0-9])`, 'i');
+    return re.test(text);
+  };
 
   // 1. Public org membership
   if (profile.publicOrgs.some((o) => o.toLowerCase() === orgLower)) {
@@ -891,42 +1059,76 @@ export function analyzeProfileSignals(
     evidence.push(`Public member of ${orgContext.orgLogin}`);
   }
 
-  // 2. Bio check for previous GSoC participation
-  const gsocHit = detectPastGsocMention(profile.bio);
+  // 2. Bio & profile README check for previous GSoC participation
+  const gsocHit =
+    detectPastGsocMention(profile.bio) ?? detectPastGsocMention(profile.readmeSnippet);
   if (gsocHit) {
     isPrevGsoc = true;
-    evidence.push(`GSoC in bio: "${gsocHit}"`);
+    evidence.push(`GSoC mention: "${gsocHit}"`);
   }
 
-  // 3. Company matching org name/login
+  // 2b. Match contributor's full name against org's official GSoC archive docs (e.g. 2026_Garvit_Khandelwal.md)
+  if (!isPrevGsoc && orgContext.gsocArchiveNames && profile.name) {
+    const normalizedName = profile.name
+      .toLowerCase()
+      .replace(/[^a-z\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const matchedPath = normalizedName ? orgContext.gsocArchiveNames[normalizedName] : undefined;
+    if (matchedPath) {
+      isPrevGsoc = true;
+      const shortFile = matchedPath.split('/').pop() ?? matchedPath;
+      evidence.push(`Listed in org GSoC archive (${shortFile})`);
+    }
+  }
+
+  // 3. Company matching org name or affiliated institution (e.g. "Rensselaer Polytechnic Institute")
   if (profile.company) {
     const companyLower = profile.company.toLowerCase();
-    for (const token of orgTokens) {
-      const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(token)}(?:$|[^a-z0-9])`, 'i');
-      if (re.test(companyLower)) {
+    for (const token of allOrgTokens) {
+      if (matchesToken(companyLower, token)) {
         isEmployee = true;
-        evidence.push(`Company matches org: "${profile.company.trim()}"`);
+        evidence.push(`Company matches org/institution: "${profile.company.trim()}"`);
         break;
       }
     }
   }
 
-  // 4. Bio check for employee/maintainer/staff/TA/intern affiliation with the org
-  if (profile.bio && !isEmployee) {
-    const bioLower = profile.bio.toLowerCase();
-    const roleRe =
-      /(?:@[a-z0-9]|\b(?:employee|staff|engineer|developer|maintainer|core\s+team|core\s+dev|mentor|intern|research(?:er)?|teaching\s+assistant|professor|faculty|alumni|ex-|former)\b)/i;
-    for (const token of orgTokens) {
-      const orgRe = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(token)}(?:$|[^a-z0-9])`, 'i');
-      if (orgRe.test(bioLower) && roleRe.test(bioLower)) {
-        isEmployee = true;
-        evidence.push(`Org affiliation in bio (${token})`);
-        break;
+  // 4. Location matching org location (e.g. "Troy, NY") or affiliated institution name
+  if (profile.location && !isEmployee) {
+    const locLower = profile.location.trim().toLowerCase();
+    const orgLocLower = orgContext.orgLocation?.trim().toLowerCase() ?? '';
+    if (orgLocLower && orgLocLower.length >= 4 && locLower.includes(orgLocLower)) {
+      isEmployee = true;
+      evidence.push(`Location matches org: "${profile.location.trim()}"`);
+    } else {
+      for (const token of affiliatedTokens) {
+        if (matchesToken(locLower, token)) {
+          isEmployee = true;
+          evidence.push(`Location matches affiliated org: "${profile.location.trim()}"`);
+          break;
+        }
       }
     }
   }
 
-  // 5. Public email or blog matching org domain
+  // 5. Bio or profile README check for employee/maintainer/staff/student/TA/intern affiliation
+  if (!isEmployee) {
+    const combinedText = [profile.bio ?? '', profile.readmeSnippet ?? ''].join(' ').toLowerCase();
+    if (combinedText.trim()) {
+      const roleRe =
+        /(?:@[a-z0-9]|\b(?:employee|staff|engineer|developer|maintainer|core\s+team|core\s+dev|mentor|intern|student|research(?:er)?|teaching\s+assistant|professor|faculty|alumni|ex-|former)\b)/i;
+      for (const token of allOrgTokens) {
+        if (matchesToken(combinedText, token) && roleRe.test(combinedText)) {
+          isEmployee = true;
+          evidence.push(`Org/institution affiliation (${token})`);
+          break;
+        }
+      }
+    }
+  }
+
+  // 6. Public email or blog matching org or affiliated academic domain
   const emailDomain = extractDomain(profile.email);
   if (emailDomain && orgDomains.some((d) => emailDomain === d || emailDomain.endsWith(`.${d}`))) {
     isEmployee = true;
@@ -954,23 +1156,35 @@ export interface DeepAnalysisProgress {
 
 interface RawOrgDetail {
   name?: string | null;
+  location?: string | null;
   blog?: string | null;
   email?: string | null;
 }
 
+interface RawReadmeResponse {
+  content?: string;
+  encoding?: string;
+}
+
 interface RawUserProfileDetail {
   login: string;
+  name?: string | null;
   company: string | null;
+  location: string | null;
   bio: string | null;
   email: string | null;
   blog: string | null;
 }
 
+interface RawGitTreeResponse {
+  tree?: Array<{ path: string; type: string }>;
+}
+
 /**
- * Actively searches GitHub for previous GSoC merged PRs, org metadata,
- * each candidate's public profile (`bio`, `company`, `email`, `blog`), and
- * their public org memberships (`/users/{login}/orgs`) to flag past GSoC
- * contributors and employees/org-affiliated people.
+ * Actively searches GitHub for previous GSoC merged PRs, org metadata + location,
+ * repo README affiliated institutions/domains, each candidate's public profile
+ * (`bio`, `company`, `location`, `email`, `blog`, profile README), and public org
+ * memberships (`/users/{login}/orgs`).
  */
 export async function deepAnalyzeLeaderboard(
   result: LeaderboardResult,
@@ -980,28 +1194,62 @@ export async function deepAnalyzeLeaderboard(
   const orgLogin = result.isRepo ? result.target.split('/')[0] : result.target;
   const qualifier = result.isRepo ? `repo:${result.target}` : `org:${result.target}`;
 
-  // Step 1: Fetch org metadata for display name & email/website domains (1 Core call)
+  // Step 1: Fetch org metadata (including location) + repo README + org GSoC docs tree (`{org}.github.io`)
   onProgress?.({ phase: 'org', done: 0, total: 1 });
   const orgDomains = new Set<string>();
+  const affiliatedTokens = new Set<string>();
   let orgName: string | null = null;
-  try {
-    const org = await ghFetch<RawOrgDetail>(
-      `/orgs/${encodeURIComponent(orgLogin)}`,
+  let orgLocation: string | null = null;
+  let gsocArchiveNames: Record<string, string> = {};
+
+  const docsRepo = `${orgLogin}/${orgLogin.toLowerCase()}.github.io`;
+  const [orgRes, readmeRes, docsTreeRes] = await Promise.allSettled([
+    ghFetch<RawOrgDetail>(`/orgs/${encodeURIComponent(orgLogin)}`, 'core', onRateLimit),
+    result.isRepo
+      ? ghFetch<RawReadmeResponse>(
+          `/repos/${encodeRepoPath(result.target)}/readme`,
+          'core',
+          onRateLimit
+        )
+      : Promise.reject(new Error('org target')),
+    ghFetch<RawGitTreeResponse>(
+      `/repos/${encodeRepoPath(docsRepo)}/git/trees/HEAD?recursive=1`,
       'core',
       onRateLimit
-    );
+    ),
+  ]);
+
+  if (orgRes.status === 'fulfilled') {
+    const org = orgRes.value;
     orgName = org.name ?? null;
+    orgLocation = org.location ?? null;
     const blogDomain = extractDomain(org.blog);
     const emailDomain = extractDomain(org.email);
     if (blogDomain) orgDomains.add(blogDomain);
     if (emailDomain) orgDomains.add(emailDomain);
-  } catch {
-    // Ignore 404 (personal account) or Core rate limit
   }
+
+  if (readmeRes.status === 'fulfilled' && readmeRes.value.content) {
+    const markdown = decodeBase64Utf8(readmeRes.value.content);
+    const extracted = extractAffiliatedFromReadme(markdown);
+    for (const d of extracted.domains) orgDomains.add(d);
+    for (const t of extracted.tokens) affiliatedTokens.add(t);
+  }
+
+  if (docsTreeRes.status === 'fulfilled' && Array.isArray(docsTreeRes.value.tree)) {
+    const paths = docsTreeRes.value.tree
+      .filter((t) => t.type === 'blob' && typeof t.path === 'string')
+      .map((t) => t.path);
+    gsocArchiveNames = extractGsocArchiveEntries(paths);
+  }
+
   const orgContext: OrgAnalysisContext = {
     orgLogin,
     orgName,
+    orgLocation,
     orgDomains: Array.from(orgDomains),
+    affiliatedTokens: Array.from(affiliatedTokens),
+    gsocArchiveNames,
   };
 
   // Step 2: Search historical merged PRs mentioning GSoC before 2026 (1 Search call)
@@ -1047,7 +1295,7 @@ export async function deepAnalyzeLeaderboard(
         if (cached) {
           return cached;
         }
-        const [userRes, orgsRes] = await Promise.allSettled([
+        const [userRes, orgsRes, profileReadmeRes] = await Promise.allSettled([
           ghFetch<RawUserProfileDetail>(
             `/users/${encodeURIComponent(c.login)}`,
             'core',
@@ -1055,6 +1303,11 @@ export async function deepAnalyzeLeaderboard(
           ),
           ghFetch<Array<{ login: string }>>(
             `/users/${encodeURIComponent(c.login)}/orgs?per_page=100`,
+            'core',
+            onRateLimit
+          ),
+          ghFetch<RawReadmeResponse>(
+            `/repos/${encodeURIComponent(c.login)}/${encodeURIComponent(c.login)}/readme`,
             'core',
             onRateLimit
           ),
@@ -1069,13 +1322,20 @@ export async function deepAnalyzeLeaderboard(
           orgsRes.status === 'fulfilled' && Array.isArray(orgsRes.value)
             ? orgsRes.value.map((o) => o.login).filter(Boolean)
             : [];
+        const readmeSnippet =
+          profileReadmeRes.status === 'fulfilled' && profileReadmeRes.value.content
+            ? decodeBase64Utf8(profileReadmeRes.value.content).slice(0, 4000)
+            : null;
 
         const record: ContributorProfileCheck = {
           login: u.login,
+          name: u.name ?? null,
           company: u.company ?? null,
+          location: u.location ?? null,
           bio: u.bio ?? null,
           email: u.email ?? null,
           blog: u.blog ?? null,
+          readmeSnippet,
           publicOrgs,
           checkedAt: new Date().toISOString(),
         };

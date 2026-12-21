@@ -196,10 +196,13 @@ export type AuthorAssociation =
 
 export interface ContributorProfileCheck {
   login: string;
+  name?: string | null;
   company: string | null;
+  location: string | null;
   bio: string | null;
   email: string | null;
   blog: string | null;
+  readmeSnippet?: string | null;
   publicOrgs: string[];
   checkedAt: string;
 }

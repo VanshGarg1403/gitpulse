@@ -23,7 +23,7 @@ const CACHE_PREFIX = `${PREFIX}cache:`;
 const THEME_KEY = `${PREFIX}theme`;
 const TOKEN_KEY = `${PREFIX}github-token`;
 const MERGED_BY_KEY = `${PREFIX}merged-by-cache`;
-const PROFILE_CHECK_KEY = `${PREFIX}profile-check-cache`;
+const PROFILE_CHECK_KEY = `${PREFIX}profile-check-cache-v3`;
 const PROFILE_CHECK_TTL_MS = 24 * 60 * 60 * 1000;
 
 export function loadProfileSignalCache(): Record<string, ContributorProfileCheck> {

@@ -9,6 +9,8 @@ import {
   deriveStatus,
   detectPastGsocMention,
   encodeRepoPath,
+  extractAffiliatedFromReadme,
+  extractGsocArchiveEntries,
   isBotLogin,
   parseRepoFullName,
 } from '../services/github.ts';
@@ -313,13 +315,16 @@ describe('leaderboard', () => {
     const orgContext = {
       orgLogin: 'Submitty',
       orgName: 'Submitty',
+      orgLocation: 'Troy, NY',
       orgDomains: ['submitty.org', 'rpi.edu'],
+      affiliatedTokens: ['rensselaer polytechnic institute', 'rcos', 'rpi'],
     };
 
     const gsocUser = analyzeProfileSignals(
       {
         login: 'paststudent',
         company: null,
+        location: null,
         bio: "GSoC '24 @Submitty | CS Student",
         email: null,
         blog: null,
@@ -333,10 +338,42 @@ describe('leaderboard', () => {
     assert.equal(gsocUser.isPublicOrgMember, true);
     assert.ok(gsocUser.evidence.length >= 2);
 
+    // Real-world university-affiliated student (no "Submitty" in bio/company)
+    const rpiStudent = analyzeProfileSignals(
+      {
+        login: 'roye2',
+        company: null,
+        location: 'Rensselaer Polytechnic Institute',
+        bio: 'Sophomore Computer Science student at Rensselaer Polytechnic Institute',
+        email: null,
+        blog: null,
+        publicOrgs: [],
+        checkedAt: '2026-12-22T00:00:00Z',
+      },
+      orgContext
+    );
+    assert.equal(rpiStudent.isEmployee, true);
+
+    const orgLocStudent = analyzeProfileSignals(
+      {
+        login: 'mattLif',
+        company: 'Rensselaer Polytechnic Institute',
+        location: 'Troy, NY',
+        bio: 'CS/ITWS Student at RPI',
+        email: null,
+        blog: null,
+        publicOrgs: [],
+        checkedAt: '2026-12-22T00:00:00Z',
+      },
+      orgContext
+    );
+    assert.equal(orgLocStudent.isEmployee, true);
+
     const employeeUser = analyzeProfileSignals(
       {
         login: 'staffdev',
         company: 'Rapid7',
+        location: 'Boston, MA',
         bio: 'Senior Security Engineer',
         email: 'dev@rapid7.com',
         blog: null,
@@ -352,6 +389,7 @@ describe('leaderboard', () => {
       {
         login: 'newbie',
         company: 'Self',
+        location: 'India',
         bio: 'Open source enthusiast | GSoC 2027 aspirant',
         email: 'me@gmail.com',
         blog: null,
@@ -363,5 +401,73 @@ describe('leaderboard', () => {
     assert.equal(aspirant.isPrevGsoc, false);
     assert.equal(aspirant.isEmployee, false);
     assert.equal(aspirant.isPublicOrgMember, false);
+
+    // GSoC mention only in profile README (not bio)
+    const readmeGsoc = analyzeProfileSignals(
+      {
+        login: 'readmeuser',
+        company: null,
+        location: 'India',
+        bio: 'Developer',
+        email: null,
+        blog: null,
+        readmeSnippet: '## About\nSelected for Google Summer of Code 2025!',
+        publicOrgs: [],
+        checkedAt: '2026-12-22T00:00:00Z',
+      },
+      orgContext
+    );
+    assert.equal(readmeGsoc.isPrevGsoc, true);
+  });
+
+  it('extracts affiliated institutions and academic domains from repo README', () => {
+    const sample = `
+      from the [Rensselaer Center for Open Source Software (RCOS)](https://new.rcos.io/),
+      [Department of Computer Science](https://compsci.rpi.edu/) at
+      [Rensselaer Polytechnic Institute](https://www.rpi.edu/).
+    `;
+    const extracted = extractAffiliatedFromReadme(sample);
+    assert.ok(extracted.domains.includes('rpi.edu'));
+    assert.ok(extracted.tokens.includes('rpi'));
+    assert.ok(extracted.tokens.includes('rcos'));
+    assert.ok(extracted.tokens.includes('rensselaer polytechnic institute'));
+  });
+
+  it('extracts past GSoC participant names from org docs repo paths and matches profiles', () => {
+    const archive = extractGsocArchiveEntries([
+      '_docs/developer/google_summer_of_code/index.md',
+      '_docs/developer/google_summer_of_code/GSoC_application.md',
+      '_docs/developer/google_summer_of_code/2026_project_ideas.md',
+      '_docs/developer/google_summer_of_code/2026_Garvit_Khandelwal.md',
+      '_docs/developer/google_summer_of_code/2026_Ansh_Jindal.md',
+      '_docs/developer/google_summer_of_code/2026_Elyssa_Sumendap.md',
+      '_docs/developer/google_summer_of_code/2019_FonNoel.md',
+    ]);
+    assert.equal(archive['garvit khandelwal'], '_docs/developer/google_summer_of_code/2026_Garvit_Khandelwal.md');
+    assert.equal(archive['ansh jindal'], '_docs/developer/google_summer_of_code/2026_Ansh_Jindal.md');
+    assert.equal(archive['elyssa sumendap'], '_docs/developer/google_summer_of_code/2026_Elyssa_Sumendap.md');
+    assert.equal(archive['fon noel'], '_docs/developer/google_summer_of_code/2019_FonNoel.md');
+    assert.equal(archive['project ideas'], undefined);
+
+    const matched = analyzeProfileSignals(
+      {
+        login: 'jndlansh',
+        name: 'Ansh Jindal',
+        company: null,
+        location: 'India',
+        bio: 'Software Guy',
+        email: null,
+        blog: null,
+        publicOrgs: [],
+        checkedAt: '2026-12-22T00:00:00Z',
+      },
+      {
+        orgLogin: 'Submitty',
+        orgDomains: [],
+        gsocArchiveNames: archive,
+      }
+    );
+    assert.equal(matched.isPrevGsoc, true);
+    assert.ok(matched.evidence.some((e) => e.includes('2026_Ansh_Jindal.md')));
   });
 });
