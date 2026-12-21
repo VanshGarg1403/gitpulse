@@ -185,8 +185,18 @@ export interface OrgScanResult {
   scannedAt: string;
 }
 
+export type AuthorAssociation =
+  | 'OWNER'
+  | 'MEMBER'
+  | 'COLLABORATOR'
+  | 'CONTRIBUTOR'
+  | 'FIRST_TIME_CONTRIBUTOR'
+  | 'FIRST_TIMER'
+  | 'NONE';
+
 export interface ContributorStat {
   login: string;
+  githubId?: number;
   avatar_url: string;
   html_url: string;
   merged: number;
@@ -194,13 +204,25 @@ export interface ContributorStat {
   closed: number;
   total: number;
   isBot: boolean;
+  isOrgRelated: boolean;
+  isKnownMerger: boolean;
+  isPublicOrgMember: boolean;
+  authorAssociation: AuthorAssociation;
+  firstPrAt: string;
+  lastPrAt: string;
+  excludeReasons: Array<'bot' | 'org' | 'maintainer' | 'veteran'>;
 }
 
 export interface LeaderboardResult {
   target: string;
   isRepo: boolean;
   scannedCount: number;
+  totalMergedFound: number;
+  totalOpenFound: number;
   totalFound: number;
+  isTruncated: boolean;
+  truncationReason?: string;
+  earliestPrAt?: string;
   contributors: ContributorStat[];
   scannedAt: string;
 }

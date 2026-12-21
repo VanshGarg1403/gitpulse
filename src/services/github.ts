@@ -1,4 +1,5 @@
 import type {
+  AuthorAssociation,
   ContributorStat,
   GitHubUser,
   IssueSummary,
@@ -144,7 +145,10 @@ export interface RawSearchItem {
   closed_at: string | null;
   comments?: number;
   labels?: PrLabel[];
+  author_association?: AuthorAssociation;
   user: {
+    id?: number;
+    type?: string;
     login: string;
     avatar_url: string;
     html_url: string;
@@ -648,33 +652,100 @@ const KNOWN_BOT_LOGINS = new Set([
   'copilot-swe-agent[bot]',
 ]);
 
-export function isBotLogin(login: string): boolean {
+const ORG_RELATED_ASSOCIATIONS = new Set<AuthorAssociation>(['OWNER', 'MEMBER', 'COLLABORATOR']);
+
+const ASSOCIATION_RANK: Record<AuthorAssociation, number> = {
+  OWNER: 6,
+  MEMBER: 5,
+  COLLABORATOR: 4,
+  CONTRIBUTOR: 3,
+  FIRST_TIME_CONTRIBUTOR: 2,
+  FIRST_TIMER: 1,
+  NONE: 0,
+};
+
+/** Default cutoff before which a contributor is considered a prior-year / veteran contributor (not new for GSoC 2027). */
+export const GSOC_2027_VETERAN_CUTOFF = '2026-01-01T00:00:00Z';
+
+export function isBotLogin(login: string, userType?: string): boolean {
+  if (userType && userType.toLowerCase() === 'bot') return true;
   const lower = login.toLowerCase();
   return lower.endsWith('[bot]') || lower.endsWith('-bot') || KNOWN_BOT_LOGINS.has(lower);
+}
+
+export interface AggregateContributorsOptions {
+  knownMergers?: Set<string>;
+  publicOrgMembers?: Set<string>;
+  veteranCutoffIso?: string;
 }
 
 /**
  * Pure aggregator for Merged vs. Open PR contributor leaderboard.
  */
-export function aggregateContributors(items: RawSearchItem[]): ContributorStat[] {
+export function aggregateContributors(
+  items: RawSearchItem[],
+  options: AggregateContributorsOptions = {}
+): ContributorStat[] {
+  const knownMergers = new Set(
+    Array.from(options.knownMergers ?? []).map((s) => s.toLowerCase())
+  );
+  const publicOrgMembers = new Set(
+    Array.from(options.publicOrgMembers ?? []).map((s) => s.toLowerCase())
+  );
+  const veteranCutoffMs = Date.parse(options.veteranCutoffIso ?? GSOC_2027_VETERAN_CUTOFF);
+
   const byLogin = new Map<string, ContributorStat>();
 
   for (const item of items) {
     const author = item.user ?? FALLBACK_AUTHOR;
     const status = deriveStatus(item);
+    const association: AuthorAssociation = item.author_association ?? 'NONE';
+    const createdAt = item.created_at;
+    const lowerLogin = author.login.toLowerCase();
+
     let stat = byLogin.get(author.login);
     if (!stat) {
+      const isBot = isBotLogin(author.login, item.user?.type);
+      const isKnownMerger = knownMergers.has(lowerLogin);
+      const isPublicOrgMember = publicOrgMembers.has(lowerLogin);
+      const isOrgRelated =
+        ORG_RELATED_ASSOCIATIONS.has(association) || isKnownMerger || isPublicOrgMember;
+
       stat = {
         login: author.login,
+        githubId: typeof item.user?.id === 'number' ? item.user.id : undefined,
         avatar_url: author.avatar_url,
         html_url: author.html_url,
         merged: 0,
         open: 0,
         closed: 0,
         total: 0,
-        isBot: isBotLogin(author.login),
+        isBot,
+        isOrgRelated,
+        isKnownMerger,
+        isPublicOrgMember,
+        authorAssociation: association,
+        firstPrAt: createdAt,
+        lastPrAt: createdAt,
+        excludeReasons: [],
       };
       byLogin.set(author.login, stat);
+    } else {
+      if (stat.githubId === undefined && typeof item.user?.id === 'number') {
+        stat.githubId = item.user.id;
+      }
+      if (ASSOCIATION_RANK[association] > ASSOCIATION_RANK[stat.authorAssociation]) {
+        stat.authorAssociation = association;
+      }
+      if (ORG_RELATED_ASSOCIATIONS.has(association)) {
+        stat.isOrgRelated = true;
+      }
+      if (Date.parse(createdAt) < Date.parse(stat.firstPrAt)) {
+        stat.firstPrAt = createdAt;
+      }
+      if (Date.parse(createdAt) > Date.parse(stat.lastPrAt)) {
+        stat.lastPrAt = createdAt;
+      }
     }
 
     if (status === 'merged') stat.merged += 1;
@@ -684,6 +755,21 @@ export function aggregateContributors(items: RawSearchItem[]): ContributorStat[]
   }
 
   return Array.from(byLogin.values())
+    .map((stat) => {
+      const reasons: ContributorStat['excludeReasons'] = [];
+      if (stat.isBot) reasons.push('bot');
+      if (stat.isKnownMerger) reasons.push('maintainer');
+      if (
+        ORG_RELATED_ASSOCIATIONS.has(stat.authorAssociation) ||
+        stat.isPublicOrgMember
+      ) {
+        reasons.push('org');
+      }
+      if (Date.parse(stat.firstPrAt) < veteranCutoffMs) {
+        reasons.push('veteran');
+      }
+      return { ...stat, excludeReasons: reasons };
+    })
     .filter((s) => s.merged > 0 || s.open > 0)
     .sort((a, b) => {
       if (b.merged !== a.merged) return b.merged - a.merged;
@@ -692,30 +778,146 @@ export function aggregateContributors(items: RawSearchItem[]): ContributorStat[]
     });
 }
 
+export interface LeaderboardProgress {
+  phase: 'members' | 'open' | 'merged';
+  scanned: number;
+  estimatedTotal: number;
+}
+
 /**
- * Fetches the latest 100 PRs for a GitHub repo or org (1 Search API call!)
- * and computes a live Merged vs. Open contributor leaderboard.
+ * Fetches all accessible open and merged PRs for a GitHub repo or org
+ * (paginates up to GitHub Search API's 1,000-item cap per query — up to 2,000
+ * active PRs total) and cross-references public org members + cached
+ * `merged_by` maintainers to flag non-GSoC-2027 competitors automatically.
  */
 export async function fetchRepoLeaderboard(
   target: string,
   isRepo: boolean,
-  onRateLimit?: (info: RateLimitInfo) => void
+  onRateLimit?: (info: RateLimitInfo) => void,
+  onProgress?: (progress: LeaderboardProgress) => void
 ): Promise<LeaderboardResult> {
   const qualifier = isRepo ? `repo:${target}` : `org:${target}`;
-  const q = encodeURIComponent(`is:pr ${qualifier}`);
-  const data = await ghFetch<RawSearchResponse>(
-    `/search/issues?q=${q}&sort=updated&order=desc&per_page=100&page=1`,
-    'search',
-    onRateLimit
-  );
+  const orgName = isRepo ? target.split('/')[0] : target;
 
-  const items = Array.isArray(data.items) ? data.items : [];
+  // Cross-reference locally cached `merged_by` maintainers (0 API calls)
+  const knownMergers = new Set<string>();
+  const mergedCache = loadMergedByCache();
+  for (const entry of Object.values(mergedCache)) {
+    if (entry?.login) knownMergers.add(entry.login.toLowerCase());
+  }
+
+  // Best-effort fetch of public org members (1 Core call; silently ignored for personal accounts)
+  const publicOrgMembers = new Set<string>();
+  onProgress?.({ phase: 'members', scanned: 0, estimatedTotal: 0 });
+  try {
+    const members = await ghFetch<Array<{ login: string }>>(
+      `/orgs/${encodeURIComponent(orgName)}/public_members?per_page=100`,
+      'core',
+      onRateLimit
+    );
+    if (Array.isArray(members)) {
+      for (const m of members) {
+        if (m?.login) publicOrgMembers.add(m.login.toLowerCase());
+      }
+    }
+  } catch {
+    // Ignore 404 (personal account), rate limits on Core, or private org restrictions
+  }
+
+  const seenIds = new Set<number>();
+  const allItems: RawSearchItem[] = [];
+  let totalOpenFound = 0;
+  let totalMergedFound = 0;
+  let isTruncated = false;
+  let truncationReason: string | undefined;
+
+  const pushUnique = (items: RawSearchItem[]) => {
+    for (const item of items) {
+      if (!seenIds.has(item.id)) {
+        seenIds.add(item.id);
+        allItems.push(item);
+      }
+    }
+  };
+
+  const fetchBucket = async (
+    stateQuery: 'open' | 'merged',
+    phase: 'open' | 'merged'
+  ): Promise<void> => {
+    const q = encodeURIComponent(`is:pr is:${stateQuery} ${qualifier}`);
+    const perPage = 100;
+    const maxPages = Math.ceil(SEARCH_API_MAX_ITEMS / perPage);
+
+    for (let page = 1; page <= maxPages; page++) {
+      try {
+        const data = await ghFetch<RawSearchResponse>(
+          `/search/issues?q=${q}&sort=created&order=desc&per_page=${perPage}&page=${page}`,
+          'search',
+          onRateLimit
+        );
+        const items = Array.isArray(data.items) ? data.items : [];
+        const total = typeof data.total_count === 'number' ? data.total_count : items.length;
+        if (phase === 'open') totalOpenFound = total;
+        else totalMergedFound = total;
+
+        pushUnique(items);
+        const cappedTotal = Math.min(total, SEARCH_API_MAX_ITEMS);
+        onProgress?.({
+          phase,
+          scanned: allItems.length,
+          estimatedTotal:
+            Math.min(totalOpenFound, SEARCH_API_MAX_ITEMS) +
+            Math.min(totalMergedFound, SEARCH_API_MAX_ITEMS) || cappedTotal,
+        });
+
+        if (items.length < perPage || page * perPage >= total) {
+          break;
+        }
+        if (page === maxPages && total > SEARCH_API_MAX_ITEMS) {
+          isTruncated = true;
+          truncationReason = `GitHub Search API caps each query at 1,000 PRs (${total.toLocaleString()} ${stateQuery} PRs exist).`;
+        }
+      } catch (err) {
+        // Preserve already-fetched PRs if we hit rate limit mid-scan
+        if (allItems.length > 0 && err instanceof GitHubApiError && err.isRateLimit) {
+          isTruncated = true;
+          truncationReason = authToken
+            ? 'Paused early after hitting Search rate limit (30/min). Showing all PRs fetched so far.'
+            : 'Paused early after hitting public Search limit (10/min). Add a free GitHub token for 30/min or wait a minute.';
+          break;
+        }
+        throw err;
+      }
+    }
+  };
+
+  await fetchBucket('open', 'open');
+  if (!isTruncated || !truncationReason?.includes('rate limit')) {
+    await fetchBucket('merged', 'merged');
+  }
+
+  let earliestPrAt: string | undefined;
+  for (const item of allItems) {
+    if (!earliestPrAt || Date.parse(item.created_at) < Date.parse(earliestPrAt)) {
+      earliestPrAt = item.created_at;
+    }
+  }
+
   return {
     target,
     isRepo,
-    scannedCount: items.length,
-    totalFound: typeof data.total_count === 'number' ? data.total_count : items.length,
-    contributors: aggregateContributors(items),
+    scannedCount: allItems.length,
+    totalMergedFound,
+    totalOpenFound,
+    totalFound: totalOpenFound + totalMergedFound,
+    isTruncated,
+    truncationReason,
+    earliestPrAt,
+    contributors: aggregateContributors(allItems, {
+      knownMergers,
+      publicOrgMembers,
+      veteranCutoffIso: GSOC_2027_VETERAN_CUTOFF,
+    }),
     scannedAt: new Date().toISOString(),
   };
 }

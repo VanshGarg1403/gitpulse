@@ -212,6 +212,7 @@ describe('leaderboard', () => {
     assert.equal(isBotLogin('dependabot[bot]'), true);
     assert.equal(isBotLogin('SubmittyBot'), true);
     assert.equal(isBotLogin('snyk-bot'), true);
+    assert.equal(isBotLogin('some-helper', 'Bot'), true);
     assert.equal(isBotLogin('VanshGarg1403'), false);
   });
 
@@ -221,25 +222,79 @@ describe('leaderboard', () => {
       body: null,
       html_url: 'u',
       repository_url: 'https://api.github.com/repos/Submitty/Submitty',
-      created_at: '2026-01-01T00:00:00Z',
-      updated_at: '2026-01-01T00:00:00Z',
+      created_at: '2026-03-01T00:00:00Z',
+      updated_at: '2026-03-01T00:00:00Z',
       closed_at: null,
       comments: 0,
       labels: [],
     };
-    const stats = aggregateContributors([
-      { ...base, id: 1, number: 1, state: 'closed', pull_request: { merged_at: '2026-01-02T00:00:00Z' }, user: { login: 'alice', avatar_url: '', html_url: '' } },
-      { ...base, id: 2, number: 2, state: 'open', draft: false, user: { login: 'alice', avatar_url: '', html_url: '' } },
-      { ...base, id: 3, number: 3, state: 'open', draft: false, user: { login: 'bob', avatar_url: '', html_url: '' } },
-      { ...base, id: 4, number: 4, state: 'open', draft: false, user: { login: 'bob', avatar_url: '', html_url: '' } },
-      { ...base, id: 5, number: 5, state: 'closed', pull_request: { merged_at: null }, user: { login: 'closedOnly', avatar_url: '', html_url: '' } },
-    ]);
+    const stats = aggregateContributors(
+      [
+        {
+          ...base,
+          id: 1,
+          number: 1,
+          state: 'closed',
+          author_association: 'CONTRIBUTOR',
+          pull_request: { merged_at: '2026-03-02T00:00:00Z' },
+          user: { id: 101, login: 'alice', avatar_url: '', html_url: '' },
+        },
+        {
+          ...base,
+          id: 2,
+          number: 2,
+          state: 'open',
+          draft: false,
+          author_association: 'OWNER',
+          user: { id: 101, login: 'alice', avatar_url: '', html_url: '' },
+        },
+        {
+          ...base,
+          id: 3,
+          number: 3,
+          state: 'open',
+          draft: false,
+          created_at: '2025-02-01T00:00:00Z',
+          user: { id: 202, login: 'bob', avatar_url: '', html_url: '' },
+        },
+        {
+          ...base,
+          id: 4,
+          number: 4,
+          state: 'open',
+          draft: false,
+          user: { id: 202, login: 'bob', avatar_url: '', html_url: '' },
+        },
+        {
+          ...base,
+          id: 5,
+          number: 5,
+          state: 'closed',
+          pull_request: { merged_at: null },
+          user: { id: 303, login: 'closedOnly', avatar_url: '', html_url: '' },
+        },
+      ],
+      {
+        knownMergers: new Set(['alice']),
+        publicOrgMembers: new Set(['bob']),
+        veteranCutoffIso: '2026-01-01T00:00:00Z',
+      }
+    );
     assert.equal(stats.length, 2);
     assert.equal(stats[0].login, 'alice');
+    assert.equal(stats[0].githubId, 101);
     assert.equal(stats[0].merged, 1);
     assert.equal(stats[0].open, 1);
+    assert.equal(stats[0].authorAssociation, 'OWNER');
+    assert.equal(stats[0].isOrgRelated, true);
+    assert.equal(stats[0].isKnownMerger, true);
+    assert.deepEqual(stats[0].excludeReasons, ['maintainer', 'org']);
     assert.equal(stats[1].login, 'bob');
+    assert.equal(stats[1].githubId, 202);
     assert.equal(stats[1].merged, 0);
     assert.equal(stats[1].open, 2);
+    assert.equal(stats[1].isPublicOrgMember, true);
+    assert.equal(stats[1].isOrgRelated, true);
+    assert.deepEqual(stats[1].excludeReasons, ['org', 'veteran']);
   });
 });
