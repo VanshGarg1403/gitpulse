@@ -57,7 +57,7 @@ export default function App() {
     saveTheme(theme);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', theme === 'dark' ? '#090d16' : '#f8fafc');
+      metaTheme.setAttribute('content', theme === 'dark' ? '#08070d' : '#f7f5fc');
     }
   }, [theme]);
 
@@ -230,8 +230,8 @@ export default function App() {
       <header className="sticky top-0 z-30 border-b border-border/80 bg-surface/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accent-fg shadow-xs">
-              <GitPullRequest className="h-4.5 w-4.5" aria-hidden="true" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-accent-secondary text-white shadow-md shadow-accent/25">
+              <GitPullRequest className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
               <h1 translate="no" className="text-sm font-bold tracking-tight text-fg">
@@ -279,7 +279,8 @@ export default function App() {
               <Bell className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Updates</span>
               {tracker.unreadCount > 0 && (
-                <span className="rounded-full bg-accent px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums text-accent-fg">
+                <span className="inline-flex items-center gap-1 rounded-full bg-accent px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums text-accent-fg">
+                  <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
                   {tracker.unreadCount}
                 </span>
               )}
@@ -378,72 +379,205 @@ export default function App() {
           </div>
         )}
 
-        {/* Empty / Welcome state — editorial command-center layout */}
+        {/* Landing page — rich 2-column showcase with live preview stack */}
         {!tracker.user && !tracker.loading && (
-          <section className="rounded-2xl border border-border bg-surface p-6 sm:p-10">
-            <div className="max-w-2xl">
-              <p className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent">
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-                Live GitHub PR &amp; issue monitor
-              </p>
+          <div className="space-y-6">
+            <section className="relative overflow-hidden rounded-3xl border border-border bg-surface/90 p-6 sm:p-10 shadow-xl shadow-black/20">
+              <div className="hero-dots pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
+              <div
+                className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-accent/20 blur-3xl"
+                aria-hidden="true"
+              />
+              <div
+                className="pointer-events-none absolute -bottom-24 -left-16 h-64 w-64 rounded-full bg-accent-secondary/15 blur-3xl"
+                aria-hidden="true"
+              />
 
-              <h2 className="mt-4 text-3xl font-bold tracking-tight text-fg sm:text-4xl">
-                Every pull request and issue from any public GitHub profile.
-              </h2>
+              <div className="relative z-10 grid items-center gap-10 lg:grid-cols-12">
+                {/* Left column: copy + inline search + actions */}
+                <div className="lg:col-span-7">
+                  <p className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-accent/35 bg-accent/12 px-3 py-1 text-xs font-medium text-accent">
+                    <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+                    Live GitHub PR, Issue &amp; Repo Monitor
+                  </p>
 
-              <p className="mt-3 max-w-xl text-sm leading-relaxed text-fg-muted sm:text-base">
-                Track repositories, review statuses, new comments, and issues raised in one fast
-                browser dashboard. Save profiles to your watchlist for one-click checks.
-              </p>
+                  <h2 className="animate-fade-up stagger-1 mt-5 text-3xl font-bold tracking-tight text-fg sm:text-5xl sm:leading-[1.08]">
+                    Your GitHub activity,{' '}
+                    <span className="bg-gradient-to-r from-accent via-pr-merged to-accent-secondary bg-clip-text text-transparent">
+                      clearly in focus.
+                    </span>
+                  </h2>
 
-              <div className="mt-6 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={tracker.loadDemo}
-                  className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-fg transition-colors duration-150 hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-                >
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  Load Demo Profile
-                </button>
+                  <p className="animate-fade-up stagger-2 mt-4 max-w-xl text-sm leading-relaxed text-fg-muted sm:text-base">
+                    Track every pull request, repository, status update, new comment, and issue
+                    raised for any public GitHub profile. Zero tokens, zero setup, instant
+                    watchlist.
+                  </p>
 
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="text-fg-subtle">Quick try:</span>
-                  {['torvalds', 'gaearon', 'sindresorhus'].map((sample) => (
+                  <form
+                    onSubmit={handleSubmit}
+                    className="animate-fade-up stagger-3 mt-6 flex max-w-lg flex-col gap-2.5 sm:flex-row"
+                  >
+                    <div className="relative flex-1 min-w-0">
+                      <Search
+                        className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-fg-subtle"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="text"
+                        name="hero-github-username"
+                        aria-label="Enter a GitHub username to track"
+                        autoComplete="off"
+                        spellCheck={false}
+                        value={inputUser}
+                        onChange={(e) => setInputUser(e.target.value)}
+                        placeholder="Enter username (e.g. torvalds)…"
+                        className="h-11 w-full rounded-xl border border-border bg-canvas/90 pr-3 pl-10 text-sm text-fg placeholder:text-fg-subtle focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                      />
+                    </div>
                     <button
-                      key={sample}
-                      type="button"
-                      onClick={() => {
-                        setInputUser(sample);
-                        void tracker.loadProfile(sample);
-                      }}
-                      className="cursor-pointer rounded-md border border-border bg-canvas px-2.5 py-1.5 font-mono text-fg-muted transition-colors duration-150 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      type="submit"
+                      disabled={tracker.loading || !inputUser.trim()}
+                      className="inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-accent to-accent-secondary px-5 text-sm font-semibold text-white shadow-lg shadow-accent/25 transition-[opacity,transform] duration-150 hover:opacity-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                     >
-                      @{sample}
+                      Explore Profile
                     </button>
-                  ))}
+                  </form>
+
+                  <div className="animate-fade-up stagger-4 mt-4 flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={tracker.loadDemo}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-3 py-1.5 font-medium text-fg transition-colors duration-150 hover:border-accent/60 hover:bg-surface-elevated active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                      Load Demo
+                    </button>
+                    <span className="text-fg-subtle pl-1">Try:</span>
+                    {['torvalds', 'gaearon', 'sindresorhus'].map((sample) => (
+                      <button
+                        key={sample}
+                        type="button"
+                        onClick={() => {
+                          setInputUser(sample);
+                          void tracker.loadProfile(sample);
+                        }}
+                        className="cursor-pointer rounded-lg border border-border-subtle bg-canvas/70 px-2.5 py-1.5 font-mono text-fg-muted transition-colors duration-150 hover:border-accent/60 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        @{sample}
+                      </button>
+                    ))}
+                  </div>
+
+                  {tracker.recentUsers.length > 0 && (
+                    <div className="animate-fade-up stagger-4 mt-5 flex flex-wrap items-center gap-1.5 border-t border-border-subtle pt-4 text-xs">
+                      <span className="text-fg-subtle">Recent:</span>
+                      {tracker.recentUsers.map((u) => (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => {
+                            setInputUser(u);
+                            void tracker.loadProfile(u);
+                          }}
+                          className="cursor-pointer rounded-md border border-border-subtle bg-canvas/70 px-2.5 py-1 font-mono text-fg-muted transition-colors duration-150 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          @{u}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Right column: floating live preview card stack */}
+                <div className="relative hidden lg:col-span-5 lg:block" aria-hidden="true">
+                  <div className="animate-float space-y-3">
+                    <div className="rounded-2xl border border-accent/35 bg-surface-elevated/85 p-4 shadow-2xl shadow-black/40 backdrop-blur-md">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono text-fg-muted">vercel/next.js #482</span>
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-issue/15 px-2.5 py-0.5 text-[11px] font-semibold text-issue">
+                          <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-issue" />
+                          +2 comments
+                        </span>
+                      </div>
+                      <p className="mt-2 text-sm font-semibold text-fg">
+                        feat(router): optimistic prefetching for nested routes
+                      </p>
+                      <div className="mt-3 flex items-center justify-between text-[11px] text-fg-subtle">
+                        <span className="rounded-md bg-pr-open/15 px-2 py-0.5 font-medium text-pr-open">
+                          Open
+                        </span>
+                        <span className="font-mono">Updated 6m ago</span>
+                      </div>
+                    </div>
+
+                    <div className="ml-6 rounded-2xl border border-pr-merged/35 bg-surface/90 p-4 shadow-xl shadow-black/30 backdrop-blur-md">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono text-fg-muted">facebook/react #1934</span>
+                        <span className="rounded-full bg-pr-merged/15 px-2.5 py-0.5 text-[11px] font-semibold text-pr-merged">
+                          Merged
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-sm font-semibold text-fg">
+                        fix(hooks): prevent stale closure in useEventCallback
+                      </p>
+                    </div>
+
+                    <div className="mr-6 flex items-center justify-between rounded-2xl border border-border bg-surface/90 px-4 py-3 shadow-lg shadow-black/25 backdrop-blur-md">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-issue/15 text-issue">
+                          <CircleDot className="h-4 w-4" />
+                        </span>
+                        <div>
+                          <p className="text-xs font-semibold text-fg">Issues Raised</p>
+                          <p className="text-[11px] text-fg-subtle">Viewed in-app with comments</p>
+                        </div>
+                      </div>
+                      <span className="font-mono text-lg font-bold tabular-nums text-issue">19</span>
+                    </div>
+                  </div>
                 </div>
               </div>
+            </section>
 
-              {tracker.recentUsers.length > 0 && (
-                <div className="mt-5 flex flex-wrap items-center gap-1.5 border-t border-border-subtle pt-4 text-xs">
-                  <span className="text-fg-subtle">Recent:</span>
-                  {tracker.recentUsers.map((u) => (
-                    <button
-                      key={u}
-                      type="button"
-                      onClick={() => {
-                        setInputUser(u);
-                        void tracker.loadProfile(u);
-                      }}
-                      className="cursor-pointer rounded-md border border-border-subtle bg-canvas px-2.5 py-1 font-mono text-fg-muted transition-colors duration-150 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                    >
-                      @{u}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </section>
+            {/* 3-card feature row */}
+            <section className="grid gap-3 sm:grid-cols-3">
+              {[
+                {
+                  Icon: GitPullRequest,
+                  tone: 'bg-accent/15 text-accent',
+                  title: 'PRs & Reviews',
+                  desc: 'Open, merged, closed, and draft pull requests with inline comments and diff stats.',
+                },
+                {
+                  Icon: CircleDot,
+                  tone: 'bg-issue/15 text-issue',
+                  title: 'Issues In-App',
+                  desc: 'Browse every issue someone raised without leaving the page — filterable by repo and state.',
+                },
+                {
+                  Icon: Bookmark,
+                  tone: 'bg-accent-secondary/15 text-accent-secondary',
+                  title: 'One-Click Watchlist',
+                  desc: 'Save favorite GitHub profiles and jump back to check unread updates anytime.',
+                },
+              ].map((feat, idx) => {
+                const Icon = feat.Icon;
+                return (
+                  <div
+                    key={feat.title}
+                    className={`animate-fade-up stagger-${idx + 1} rounded-2xl border border-border bg-surface/85 p-5 transition-[border-color,background-color] duration-150 hover:border-accent/40 hover:bg-surface-elevated/50`}
+                  >
+                    <span className={`inline-flex h-9 w-9 items-center justify-center rounded-xl ${feat.tone}`}>
+                      <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+                    </span>
+                    <h3 className="mt-3.5 text-sm font-semibold text-fg">{feat.title}</h3>
+                    <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">{feat.desc}</p>
+                  </div>
+                );
+              })}
+            </section>
+          </div>
         )}
 
         {/* Active profile dashboard */}
@@ -582,14 +716,20 @@ export default function App() {
               issuesTotal={tracker.issuesTotalCount}
               activeSection={activeSection}
               activeFilter={statusFilter}
+              viewMode={viewMode}
               onSelectFilter={(filter) => {
                 setActiveSection('prs');
+                setViewMode('list');
                 setStatusFilter(filter);
                 setRepoFilter('all');
               }}
               onSelectIssues={() => {
                 setActiveSection('issues');
+                setViewMode('list');
                 setRepoFilter('all');
+              }}
+              onSelectRepos={() => {
+                setViewMode((prev) => (prev === 'repos' ? 'list' : 'repos'));
               }}
             />
 
@@ -726,6 +866,7 @@ export default function App() {
             </section>
 
             {/* PRs or Issues list / repo groups */}
+            <div key={`${activeSection}-${viewMode}`} className="animate-view-swap space-y-2.5">
             {activeSection === 'prs' ? (
               <>
                 {filteredPrs.length === 0 ? (
@@ -871,6 +1012,7 @@ export default function App() {
                 )}
               </>
             )}
+            </div>
           </>
         )}
       </main>

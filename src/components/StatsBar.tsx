@@ -23,8 +23,10 @@ interface StatsBarProps {
   issuesTotal: number;
   activeSection: 'prs' | 'issues';
   activeFilter: StatusFilter;
+  viewMode: 'list' | 'repos';
   onSelectFilter: (filter: StatusFilter) => void;
   onSelectIssues: () => void;
+  onSelectRepos: () => void;
 }
 
 export function StatsBar({
@@ -38,35 +40,38 @@ export function StatsBar({
   issuesTotal,
   activeSection,
   activeFilter,
+  viewMode,
   onSelectFilter,
   onSelectIssues,
+  onSelectRepos,
 }: StatsBarProps) {
   const filterCards: Array<{
     key: StatusFilter;
     label: string;
     value: number;
     color: string;
-    iconColor: string;
+    iconBg: string;
     Icon: typeof Layers;
   }> = [
-    { key: 'all', label: 'All PRs', value: total, color: 'text-fg', iconColor: 'text-fg-muted', Icon: Layers },
-    { key: 'open', label: 'Open', value: open, color: 'text-pr-open', iconColor: 'text-pr-open', Icon: GitPullRequest },
-    { key: 'merged', label: 'Merged', value: merged, color: 'text-pr-merged', iconColor: 'text-pr-merged', Icon: GitMerge },
-    { key: 'closed', label: 'Closed', value: closed, color: 'text-pr-closed', iconColor: 'text-pr-closed', Icon: GitPullRequestClosed },
-    { key: 'draft', label: 'Draft', value: draft, color: 'text-pr-draft', iconColor: 'text-pr-draft', Icon: GitPullRequestDraft },
-    { key: 'unread', label: 'Unread', value: unread, color: 'text-accent', iconColor: 'text-accent', Icon: BellDot },
+    { key: 'all', label: 'All PRs', value: total, color: 'text-fg', iconBg: 'bg-fg/10 text-fg-muted', Icon: Layers },
+    { key: 'open', label: 'Open', value: open, color: 'text-pr-open', iconBg: 'bg-pr-open/14 text-pr-open', Icon: GitPullRequest },
+    { key: 'merged', label: 'Merged', value: merged, color: 'text-pr-merged', iconBg: 'bg-pr-merged/14 text-pr-merged', Icon: GitMerge },
+    { key: 'closed', label: 'Closed', value: closed, color: 'text-pr-closed', iconBg: 'bg-pr-closed/14 text-pr-closed', Icon: GitPullRequestClosed },
+    { key: 'draft', label: 'Draft', value: draft, color: 'text-pr-draft', iconBg: 'bg-pr-draft/14 text-pr-draft', Icon: GitPullRequestDraft },
+    { key: 'unread', label: 'Unread', value: unread, color: 'text-accent', iconBg: 'bg-accent/15 text-accent', Icon: BellDot },
   ];
 
   const issuesSelected = activeSection === 'issues';
+  const reposSelected = viewMode === 'repos';
 
   return (
     <div
       role="region"
       aria-label="Repository contribution summary"
-      className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8"
+      className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8"
     >
       {filterCards.map((item) => {
-        const isSelected = activeSection === 'prs' && activeFilter === item.key;
+        const isSelected = activeSection === 'prs' && viewMode === 'list' && activeFilter === item.key;
         const Icon = item.Icon;
         return (
           <button
@@ -74,17 +79,19 @@ export function StatsBar({
             type="button"
             aria-pressed={isSelected}
             onClick={() => onSelectFilter(item.key)}
-            className={`interactive-card cursor-pointer rounded-xl border px-3 py-2.5 text-left transition-[transform,border-color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
+            className={`interactive-card cursor-pointer rounded-2xl border px-3 py-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
               isSelected
-                ? 'border-accent bg-accent/10'
-                : 'border-border bg-surface hover:border-fg-subtle/60 hover:bg-surface-elevated/60'
+                ? 'border-accent bg-accent/12 shadow-[0_0_24px_-8px_var(--accent)]'
+                : 'border-border bg-surface/90 hover:border-accent/45 hover:bg-surface-elevated/70'
             }`}
           >
             <div className="flex items-center justify-between gap-1.5">
               <span className="truncate text-[11px] font-medium text-fg-subtle">{item.label}</span>
-              <Icon className={`h-3.5 w-3.5 shrink-0 ${item.iconColor}`} aria-hidden="true" />
+              <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${item.iconBg}`}>
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
             </div>
-            <div className={`mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums ${item.color}`}>
+            <div className={`mt-2 font-mono text-xl font-semibold tracking-tight tabular-nums ${item.color}`}>
               {item.value}
             </div>
           </button>
@@ -96,31 +103,45 @@ export function StatsBar({
         type="button"
         aria-pressed={issuesSelected}
         onClick={onSelectIssues}
-        className={`interactive-card cursor-pointer rounded-xl border px-3 py-2.5 text-left transition-[transform,border-color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-issue focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
+        className={`interactive-card cursor-pointer rounded-2xl border px-3 py-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-issue focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
           issuesSelected
-            ? 'border-issue bg-issue/12'
-            : 'border-issue/35 bg-surface hover:border-issue/70 hover:bg-issue/[0.06]'
+            ? 'border-issue bg-issue/12 shadow-[0_0_24px_-8px_var(--issue)]'
+            : 'border-issue/30 bg-surface/90 hover:border-issue/65 hover:bg-issue/[0.06]'
         }`}
       >
         <div className="flex items-center justify-between gap-1.5">
           <span className="truncate text-[11px] font-medium text-fg-subtle">Issues</span>
-          <CircleDot className="h-3.5 w-3.5 shrink-0 text-issue" aria-hidden="true" />
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-issue/14 text-issue">
+            <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
         </div>
-        <div className="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums text-issue">
+        <div className="mt-2 font-mono text-xl font-semibold tracking-tight tabular-nums text-issue">
           {issuesTotal}
         </div>
       </button>
 
-      {/* Repos count */}
-      <div className="rounded-xl border border-border-subtle bg-surface/70 px-3 py-2.5 text-left">
+      {/* Repos — now clickable, toggles By Repo grouped view */}
+      <button
+        type="button"
+        aria-pressed={reposSelected}
+        onClick={onSelectRepos}
+        title="Group items by repository"
+        className={`interactive-card cursor-pointer rounded-2xl border px-3 py-3 text-left transition-[transform,border-color,background-color,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-secondary focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
+          reposSelected
+            ? 'border-accent-secondary bg-accent-secondary/12 shadow-[0_0_24px_-8px_var(--accent-secondary)]'
+            : 'border-accent-secondary/30 bg-surface/90 hover:border-accent-secondary/65 hover:bg-accent-secondary/[0.06]'
+        }`}
+      >
         <div className="flex items-center justify-between gap-1.5">
           <span className="truncate text-[11px] font-medium text-fg-subtle">Repos</span>
-          <FolderGit2 className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden="true" />
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-accent-secondary/14 text-accent-secondary">
+            <FolderGit2 className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
         </div>
-        <div className="mt-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums text-fg-muted">
+        <div className="mt-2 font-mono text-xl font-semibold tracking-tight tabular-nums text-accent-secondary">
           {repos}
         </div>
-      </div>
+      </button>
     </div>
   );
 }

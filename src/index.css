@@ -15,6 +15,7 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-fg: var(--accent-fg);
+  --color-accent-secondary: var(--accent-secondary);
   --color-pr-open: var(--pr-open);
   --color-pr-merged: var(--pr-merged);
   --color-pr-closed: var(--pr-closed);
@@ -24,20 +25,21 @@
 
 :root {
   color-scheme: light;
-  --bg-canvas: #f8fafc;
+  --bg-canvas: #f7f5fc;
   --bg-surface: #ffffff;
-  --bg-surface-elevated: #f1f5f9;
-  --border-color: #cbd5e1;
-  --border-subtle: #e2e8f0;
-  --fg-primary: #0f172a;
-  --fg-muted: #475569;
-  --fg-subtle: #64748b;
-  --accent: #059669;
-  --accent-hover: #047857;
+  --bg-surface-elevated: #f1eef9;
+  --border-color: #d8d1ea;
+  --border-subtle: #ebe7f5;
+  --fg-primary: #141124;
+  --fg-muted: #524c6b;
+  --fg-subtle: #746d8e;
+  --accent: #6d28d9;
+  --accent-hover: #5b21b6;
   --accent-fg: #ffffff;
-  --pr-open: #15803d;
+  --accent-secondary: #db2777;
+  --pr-open: #0f766e;
   --pr-merged: #7c3aed;
-  --pr-closed: #dc2626;
+  --pr-closed: #e11d48;
   --pr-draft: #64748b;
   --issue: #d97706;
 
@@ -48,22 +50,23 @@
 
 .dark {
   color-scheme: dark;
-  --bg-canvas: #090d16;
-  --bg-surface: #101725;
-  --bg-surface-elevated: #172133;
-  --border-color: #243147;
-  --border-subtle: #1a2436;
-  --fg-primary: #f1f5f9;
-  --fg-muted: #94a3b8;
-  --fg-subtle: #64748b;
-  --accent: #10b981;
-  --accent-hover: #34d399;
-  --accent-fg: #042f2e;
-  --pr-open: #22c55e;
-  --pr-merged: #a78bfa;
-  --pr-closed: #f87171;
+  --bg-canvas: #08070d;
+  --bg-surface: #100f1a;
+  --bg-surface-elevated: #181628;
+  --border-color: #2a2644;
+  --border-subtle: #1c1a30;
+  --fg-primary: #f4f2ff;
+  --fg-muted: #a69fc2;
+  --fg-subtle: #736b92;
+  --accent: #8b5cf6;
+  --accent-hover: #a78bfa;
+  --accent-fg: #ffffff;
+  --accent-secondary: #ec4899;
+  --pr-open: #2dd4bf;
+  --pr-merged: #c084fc;
+  --pr-closed: #fb7185;
   --pr-draft: #94a3b8;
-  --issue: #f59e0b;
+  --issue: #fbbf24;
 }
 
 @layer base {
@@ -99,12 +102,22 @@
   }
 }
 
+/* Layered obsidian + violet + rose aurora backdrop */
 .app-canvas {
   background-image:
-    radial-gradient(ellipse 58% 36% at 50% -14%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%);
+    radial-gradient(ellipse 65% 42% at 22% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 68%),
+    radial-gradient(ellipse 52% 36% at 86% -4%, color-mix(in srgb, var(--accent-secondary) 15%, transparent), transparent 65%),
+    radial-gradient(ellipse 46% 28% at 55% 18%, color-mix(in srgb, var(--pr-merged) 8%, transparent), transparent 72%);
 }
 
-/* Smooth GPU-only drawer & backdrop motion (emil-design-eng / animate) */
+/* Tasteful subtle dot field for hero */
+.hero-dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--fg-subtle) 24%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 75% 75% at 50% 45%, black 15%, transparent 80%);
+}
+
+/* GPU-only motion tokens */
 @keyframes drawerEnter {
   from {
     transform: translateX(100%);
@@ -120,6 +133,53 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes viewSwap {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes floatSlow {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes pulseDot {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
   }
 }
 
@@ -140,28 +200,73 @@
   animation: backdropEnter 180ms var(--ease-out) both;
 }
 
-/* Large list performance (vercel-react-best-practices) */
+.animate-fade-up {
+  animation: fadeUp 460ms var(--ease-out) both;
+}
+
+.animate-view-swap {
+  animation: viewSwap 240ms var(--ease-out) both;
+}
+
+.animate-float {
+  animation: floatSlow 6s ease-in-out infinite;
+}
+
+.pulse-dot {
+  position: relative;
+}
+
+.pulse-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background-color: currentColor;
+  animation: pulseDot 2s var(--ease-out) infinite;
+}
+
+.stagger-1 {
+  animation-delay: 60ms;
+}
+.stagger-2 {
+  animation-delay: 120ms;
+}
+.stagger-3 {
+  animation-delay: 180ms;
+}
+.stagger-4 {
+  animation-delay: 240ms;
+}
+
+/* Large list performance */
 .cv-auto {
   content-visibility: auto;
   contain-intrinsic-size: 0 112px;
 }
 
-/* Pointer-gated hover lift (prevents sticky hover on touch devices) */
+/* Pointer-gated hover lift */
 @media (hover: hover) and (pointer: fine) {
   .interactive-card:hover {
-    transform: translateY(-1px);
+    transform: translateY(-2px);
   }
 }
 
-/* Accessibility: honor prefers-reduced-motion */
+/* Respect reduced motion preferences */
 @media (prefers-reduced-motion: reduce) {
-  .animate-slide-in {
+  .animate-slide-in,
+  .animate-fade-up,
+  .animate-view-swap {
     animation-name: fadeIn;
     animation-duration: 160ms;
   }
 
   .animate-backdrop {
     animation-duration: 120ms;
+  }
+
+  .animate-float,
+  .pulse-dot::after {
+    animation: none;
   }
 
   .interactive-card:hover {

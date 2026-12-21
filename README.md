@@ -2,7 +2,7 @@
 
 A React + Vite + Tailwind dashboard that tracks public **Pull Requests**, **Issues raised**, repositories, statuses, comments, reviews, and live unread updates for any GitHub profile — right in the browser, zero setup required.
 
-**Live:** [https://pr-pulse-blush.vercel.app/](https://pr-pulse-blush.vercel.app/)
+**Live:** [https://gitpulse-tracker.vercel.app/](https://gitpulse-tracker.vercel.app/)
 
 ## Features
 
