@@ -5,7 +5,9 @@ import { dedupeEvents, diffIssues, diffPullRequests, mergeById } from './storage
 import {
   aggregateContributors,
   aggregateMaintainers,
+  analyzeProfileSignals,
   deriveStatus,
+  detectPastGsocMention,
   encodeRepoPath,
   isBotLogin,
   parseRepoFullName,
@@ -296,5 +298,70 @@ describe('leaderboard', () => {
     assert.equal(stats[1].isPublicOrgMember, true);
     assert.equal(stats[1].isOrgRelated, true);
     assert.deepEqual(stats[1].excludeReasons, ['org', 'veteran']);
+  });
+
+  it('detects past GSoC mentions without flagging GSoC 2027 aspirants', () => {
+    assert.equal(detectPastGsocMention("GSoC'25 @Submitty contributor"), "GSoC'25");
+    assert.equal(detectPastGsocMention('Google Summer of Code 2024 Fellow'), 'Google Summer of Code 2024');
+    assert.equal(detectPastGsocMention('GSoC Mentor and maintainer'), 'GSoC Mentor');
+    assert.equal(detectPastGsocMention('GSoC 2027 aspirant | learning React'), null);
+    assert.equal(detectPastGsocMention("Preparing for GSoC'27"), null);
+    assert.equal(detectPastGsocMention(null), null);
+  });
+
+  it('flags employees, org members, and past GSoCers from profile signals', () => {
+    const orgContext = {
+      orgLogin: 'Submitty',
+      orgName: 'Submitty',
+      orgDomains: ['submitty.org', 'rpi.edu'],
+    };
+
+    const gsocUser = analyzeProfileSignals(
+      {
+        login: 'paststudent',
+        company: null,
+        bio: "GSoC '24 @Submitty | CS Student",
+        email: null,
+        blog: null,
+        publicOrgs: ['Submitty'],
+        checkedAt: '2026-12-22T00:00:00Z',
+      },
+      orgContext
+    );
+    assert.equal(gsocUser.isPrevGsoc, true);
+    assert.equal(gsocUser.isEmployee, true);
+    assert.equal(gsocUser.isPublicOrgMember, true);
+    assert.ok(gsocUser.evidence.length >= 2);
+
+    const employeeUser = analyzeProfileSignals(
+      {
+        login: 'staffdev',
+        company: 'Rapid7',
+        bio: 'Senior Security Engineer',
+        email: 'dev@rapid7.com',
+        blog: null,
+        publicOrgs: [],
+        checkedAt: '2026-12-22T00:00:00Z',
+      },
+      { orgLogin: 'rapid7', orgName: 'Rapid7', orgDomains: ['rapid7.com'] }
+    );
+    assert.equal(employeeUser.isPrevGsoc, false);
+    assert.equal(employeeUser.isEmployee, true);
+
+    const aspirant = analyzeProfileSignals(
+      {
+        login: 'newbie',
+        company: 'Self',
+        bio: 'Open source enthusiast | GSoC 2027 aspirant',
+        email: 'me@gmail.com',
+        blog: null,
+        publicOrgs: [],
+        checkedAt: '2026-12-22T00:00:00Z',
+      },
+      orgContext
+    );
+    assert.equal(aspirant.isPrevGsoc, false);
+    assert.equal(aspirant.isEmployee, false);
+    assert.equal(aspirant.isPublicOrgMember, false);
   });
 });

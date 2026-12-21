@@ -194,6 +194,16 @@ export type AuthorAssociation =
   | 'FIRST_TIMER'
   | 'NONE';
 
+export interface ContributorProfileCheck {
+  login: string;
+  company: string | null;
+  bio: string | null;
+  email: string | null;
+  blog: string | null;
+  publicOrgs: string[];
+  checkedAt: string;
+}
+
 export interface ContributorStat {
   login: string;
   githubId?: number;
@@ -207,10 +217,14 @@ export interface ContributorStat {
   isOrgRelated: boolean;
   isKnownMerger: boolean;
   isPublicOrgMember: boolean;
+  isPrevGsoc: boolean;
+  isEmployee: boolean;
+  profileChecked: boolean;
+  analysisEvidence: string[];
   authorAssociation: AuthorAssociation;
   firstPrAt: string;
   lastPrAt: string;
-  excludeReasons: Array<'bot' | 'org' | 'maintainer' | 'veteran'>;
+  excludeReasons: Array<'bot' | 'org' | 'maintainer' | 'gsoc' | 'employee' | 'veteran'>;
 }
 
 export interface LeaderboardResult {
@@ -223,6 +237,9 @@ export interface LeaderboardResult {
   isTruncated: boolean;
   truncationReason?: string;
   earliestPrAt?: string;
+  deepAnalyzedAt?: string;
+  deepAnalyzedCount?: number;
+  gsocPrsFound?: number;
   contributors: ContributorStat[];
   scannedAt: string;
 }

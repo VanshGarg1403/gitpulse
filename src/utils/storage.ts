@@ -1,4 +1,5 @@
 import type {
+  ContributorProfileCheck,
   GitHubUser,
   IssueSnapshot,
   IssueSummary,
@@ -22,6 +23,46 @@ const CACHE_PREFIX = `${PREFIX}cache:`;
 const THEME_KEY = `${PREFIX}theme`;
 const TOKEN_KEY = `${PREFIX}github-token`;
 const MERGED_BY_KEY = `${PREFIX}merged-by-cache`;
+const PROFILE_CHECK_KEY = `${PREFIX}profile-check-cache`;
+const PROFILE_CHECK_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function loadProfileSignalCache(): Record<string, ContributorProfileCheck> {
+  migrateLegacyStorageKeys();
+  try {
+    const raw = localStorage.getItem(PROFILE_CHECK_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const now = Date.now();
+    const fresh: Record<string, ContributorProfileCheck> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, ContributorProfileCheck>)) {
+      if (v && v.checkedAt && now - Date.parse(v.checkedAt) < PROFILE_CHECK_TTL_MS) {
+        fresh[k] = v;
+      }
+    }
+    return fresh;
+  } catch {
+    return {};
+  }
+}
+
+export function saveProfileSignalCache(entries: Record<string, ContributorProfileCheck>): void {
+  migrateLegacyStorageKeys();
+  try {
+    const keys = Object.keys(entries);
+    if (keys.length > 300) {
+      const trimmed: Record<string, ContributorProfileCheck> = {};
+      for (const k of keys.slice(keys.length - 300)) {
+        trimmed[k] = entries[k];
+      }
+      localStorage.setItem(PROFILE_CHECK_KEY, JSON.stringify(trimmed));
+      return;
+    }
+    localStorage.setItem(PROFILE_CHECK_KEY, JSON.stringify(entries));
+  } catch {
+    // ignore quota exceeded
+  }
+}
 
 export interface MergedByCacheEntry {
   login: string;

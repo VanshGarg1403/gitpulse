@@ -6,11 +6,14 @@ import {
   Loader2,
   RefreshCw,
   RotateCcw,
+  ScanSearch,
   Search,
   X,
 } from 'lucide-react';
 import { type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  deepAnalyzeLeaderboard,
+  type DeepAnalysisProgress,
   fetchRepoLeaderboard,
   GitHubApiError,
   type LeaderboardProgress,
@@ -59,6 +62,18 @@ function getReasonBadges(c: ContributorStat): Array<{ label: string; className: 
       className: 'border-fg-subtle/30 bg-fg-subtle/10 text-fg-subtle',
     });
   }
+  if (c.isPrevGsoc) {
+    badges.push({
+      label: 'PREV GSoC',
+      className: 'border-fuchsia-500/35 bg-fuchsia-500/12 text-fuchsia-500 dark:text-fuchsia-400',
+    });
+  }
+  if (c.isEmployee) {
+    badges.push({
+      label: 'EMPLOYEE',
+      className: 'border-orange-500/35 bg-orange-500/12 text-orange-600 dark:text-orange-400',
+    });
+  }
   if (
     c.authorAssociation === 'OWNER' ||
     c.authorAssociation === 'MEMBER' ||
@@ -101,20 +116,44 @@ export function LeaderboardView({
   const [highlightUser, setHighlightUser] = useState(defaultHighlightUser);
   const [hideBots, setHideBots] = useState(true);
   const [hideOrgAndMaintainers, setHideOrgAndMaintainers] = useState(true);
+  const [hidePrevGsoc, setHidePrevGsoc] = useState(true);
+  const [hideEmployees, setHideEmployees] = useState(true);
   const [hideVeterans, setHideVeterans] = useState(true);
   const [manuallyHidden, setManuallyHidden] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
   const [progress, setProgress] = useState<LeaderboardProgress | null>(null);
+  const [analyzeProgress, setAnalyzeProgress] = useState<DeepAnalysisProgress | null>(null);
   const [error, setError] = useState<GitHubApiError | Error | null>(null);
   const [result, setResult] = useState<LeaderboardResult | null>(null);
   const autoRanRef = useRef(false);
 
-  const gsocOnly = hideBots && hideOrgAndMaintainers && hideVeterans;
+  const gsocOnly =
+    hideBots && hideOrgAndMaintainers && hidePrevGsoc && hideEmployees && hideVeterans;
 
   const toggleGsocOnly = (checked: boolean) => {
     setHideBots(checked);
     setHideOrgAndMaintainers(checked);
+    setHidePrevGsoc(checked);
+    setHideEmployees(checked);
     setHideVeterans(checked);
+  };
+
+  const runDeepAnalyze = async (baseResult: LeaderboardResult) => {
+    setAnalyzing(true);
+    setAnalyzeProgress(null);
+    setError(null);
+    try {
+      const enriched = await deepAnalyzeLeaderboard(baseResult, onRateLimit, (p) =>
+        setAnalyzeProgress(p)
+      );
+      setResult(enriched);
+    } catch (err) {
+      setError(err instanceof Error ? err : new Error('Failed to deep-analyze contributors.'));
+    } finally {
+      setAnalyzing(false);
+      setAnalyzeProgress(null);
+    }
   };
 
   const runLoad = async (raw: string) => {
@@ -172,11 +211,13 @@ export function LeaderboardView({
     if (!result) {
       return {
         visibleContributors: [] as ContributorStat[],
-        excludedStats: { total: 0, bots: 0, org: 0, veterans: 0, manual: 0 },
+        excludedStats: { total: 0, bots: 0, gsoc: 0, employees: 0, org: 0, veterans: 0, manual: 0 },
       };
     }
 
     let bots = 0;
+    let gsoc = 0;
+    let employees = 0;
     let org = 0;
     let veterans = 0;
     let manual = 0;
@@ -184,11 +225,24 @@ export function LeaderboardView({
 
     for (const c of result.contributors) {
       const isManual = manuallyHiddenSet.has(c.login.toLowerCase());
-      const isOrgFlag = c.isOrgRelated || c.isKnownMerger || c.isPublicOrgMember;
+      const isOrgFlag =
+        c.authorAssociation === 'OWNER' ||
+        c.authorAssociation === 'MEMBER' ||
+        c.authorAssociation === 'COLLABORATOR' ||
+        c.isKnownMerger ||
+        c.isPublicOrgMember;
       const isVet = c.excludeReasons.includes('veteran');
 
       if (hideBots && c.isBot) {
         bots += 1;
+        continue;
+      }
+      if (hidePrevGsoc && c.isPrevGsoc) {
+        gsoc += 1;
+        continue;
+      }
+      if (hideEmployees && c.isEmployee) {
+        employees += 1;
         continue;
       }
       if (hideOrgAndMaintainers && isOrgFlag) {
@@ -208,9 +262,25 @@ export function LeaderboardView({
 
     return {
       visibleContributors: visible,
-      excludedStats: { total: bots + org + veterans + manual, bots, org, veterans, manual },
+      excludedStats: {
+        total: bots + gsoc + employees + org + veterans + manual,
+        bots,
+        gsoc,
+        employees,
+        org,
+        veterans,
+        manual,
+      },
     };
-  }, [result, hideBots, hideOrgAndMaintainers, hideVeterans, manuallyHiddenSet]);
+  }, [
+    result,
+    hideBots,
+    hidePrevGsoc,
+    hideEmployees,
+    hideOrgAndMaintainers,
+    hideVeterans,
+    manuallyHiddenSet,
+  ]);
 
   const withMerged = useMemo(
     () => visibleContributors.filter((c) => c.merged > 0),
@@ -266,6 +336,14 @@ export function LeaderboardView({
       : `Scanning merged PRs… ${progress.scanned.toLocaleString()}`;
   }, [loading, progress]);
 
+  const analyzeProgressText = useMemo(() => {
+    if (!analyzing) return null;
+    if (!analyzeProgress) return 'Starting deep analysis…';
+    if (analyzeProgress.phase === 'org') return 'Fetching org metadata & domains…';
+    if (analyzeProgress.phase === 'gsoc-search') return 'Searching historical GSoC merged PRs…';
+    return `Analyzing profiles & orgs… ${analyzeProgress.done}/${analyzeProgress.total}`;
+  }, [analyzing, analyzeProgress]);
+
   const renderRow = (c: ContributorStat, isOpenOnly: boolean) => {
     const isYou = highlightLower !== '' && c.login.toLowerCase() === highlightLower;
     const total = c.merged + c.open;
@@ -282,6 +360,7 @@ export function LeaderboardView({
     return (
       <div
         key={c.login}
+        title={c.analysisEvidence.length > 0 ? c.analysisEvidence.join(' · ') : undefined}
         className={`group flex w-full items-center rounded-lg px-2 py-1.5 transition-colors ${
           isYou
             ? 'border border-sky-500/60 bg-sky-500/12 ring-1 ring-sky-500/25'
@@ -485,11 +564,31 @@ export function LeaderboardView({
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-fg-muted select-none">
               <input
                 type="checkbox"
+                checked={hidePrevGsoc}
+                onChange={(e) => setHidePrevGsoc(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-emerald-500"
+              />
+              Exclude prev GSoC
+            </label>
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-fg-muted select-none">
+              <input
+                type="checkbox"
+                checked={hideEmployees}
+                onChange={(e) => setHideEmployees(e.target.checked)}
+                className="h-3.5 w-3.5 rounded accent-emerald-500"
+              />
+              Exclude employees
+            </label>
+
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-fg-muted select-none">
+              <input
+                type="checkbox"
                 checked={hideOrgAndMaintainers}
                 onChange={(e) => setHideOrgAndMaintainers(e.target.checked)}
                 className="h-3.5 w-3.5 rounded accent-emerald-500"
               />
-              Exclude maintainers &amp; org members
+              Exclude maintainers &amp; org
             </label>
 
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-fg-muted select-none">
@@ -499,7 +598,7 @@ export function LeaderboardView({
                 onChange={(e) => setHideVeterans(e.target.checked)}
                 className="h-3.5 w-3.5 rounded accent-emerald-500"
               />
-              Exclude pre-2026 contributors
+              Exclude pre-2026
             </label>
 
             <label className="ml-auto inline-flex items-center gap-1.5 text-fg-muted">
@@ -602,6 +701,8 @@ export function LeaderboardView({
                 {excludedStats.total > 0
                   ? `Excluded ${excludedStats.total}: ${[
                       excludedStats.bots > 0 ? `${excludedStats.bots} bots` : null,
+                      excludedStats.gsoc > 0 ? `${excludedStats.gsoc} prev GSoC` : null,
+                      excludedStats.employees > 0 ? `${excludedStats.employees} employees` : null,
                       excludedStats.org > 0 ? `${excludedStats.org} org/maintainers` : null,
                       excludedStats.veterans > 0 ? `${excludedStats.veterans} pre-2026` : null,
                       excludedStats.manual > 0 ? `${excludedStats.manual} hidden` : null,
@@ -610,10 +711,13 @@ export function LeaderboardView({
                       .join(' · ')}`
                   : 'Showing all active contributors'}
                 {' · '}Showing {visibleContributors.length} contributors
+                {result.deepAnalyzedAt
+                  ? ` · Deep-analyzed ${result.deepAnalyzedCount ?? 0} profiles (${result.gsocPrsFound ?? 0} past GSoC PRs checked)`
+                  : ''}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-fg">
+            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-fg">
               {manuallyHidden.length > 0 && (
                 <button
                   type="button"
@@ -624,6 +728,24 @@ export function LeaderboardView({
                   Restore hidden ({manuallyHidden.length})
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => void runDeepAnalyze(result)}
+                disabled={analyzing || loading}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-fuchsia-500/45 bg-fuchsia-500/12 px-3 text-xs font-semibold text-fuchsia-600 transition-colors hover:bg-fuchsia-500/20 disabled:opacity-50 dark:text-fuchsia-300"
+                title="Search historical GSoC PRs and inspect every candidate's GitHub bio, company, email domain, and public org memberships"
+              >
+                {analyzing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ScanSearch className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                {analyzing
+                  ? analyzeProgressText ?? 'Analyzing…'
+                  : result.deepAnalyzedAt
+                    ? 'Re-analyze GSoC & Employees'
+                    : 'Deep Analyze GSoC & Employees'}
+              </button>
               <span className="inline-flex items-center gap-2">
                 <span className="h-3 w-3 rounded-[3px] bg-emerald-500" aria-hidden="true" />
                 Merged PRs

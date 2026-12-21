@@ -1,5 +1,6 @@
 import type {
   AuthorAssociation,
+  ContributorProfileCheck,
   ContributorStat,
   GitHubUser,
   IssueSummary,
@@ -15,7 +16,13 @@ import type {
   TimelineItem,
 } from '../types/github';
 
-import { loadMergedByCache, loadToken, saveMergedByCache } from '../utils/storage.ts';
+import {
+  loadMergedByCache,
+  loadProfileSignalCache,
+  loadToken,
+  saveMergedByCache,
+  saveProfileSignalCache,
+} from '../utils/storage.ts';
 
 const API_BASE = 'https://api.github.com';
 
@@ -724,6 +731,10 @@ export function aggregateContributors(
         isOrgRelated,
         isKnownMerger,
         isPublicOrgMember,
+        isPrevGsoc: false,
+        isEmployee: false,
+        profileChecked: false,
+        analysisEvidence: [],
         authorAssociation: association,
         firstPrAt: createdAt,
         lastPrAt: createdAt,
@@ -776,6 +787,368 @@ export function aggregateContributors(
       if (b.open !== a.open) return b.open - a.open;
       return a.login.localeCompare(b.login);
     });
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractDomain(input?: string | null): string | null {
+  if (!input) return null;
+  const trimmed = input.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed.includes('@')) {
+    const domain = trimmed.split('@').pop()?.trim() ?? '';
+    return domain.includes('.') ? domain : null;
+  }
+  try {
+    const url = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+    return url.hostname.replace(/^www\./, '') || null;
+  } catch {
+    return null;
+  }
+}
+
+const GENERIC_EMAIL_DOMAINS = new Set([
+  'gmail.com',
+  'yahoo.com',
+  'outlook.com',
+  'hotmail.com',
+  'icloud.com',
+  'proton.me',
+  'protonmail.com',
+  'users.noreply.github.com',
+  'github.io',
+]);
+
+/**
+ * Detects mentions of *previous* GSoC participation (2015–2026) or mentor/alumni status
+ * in a GitHub bio, while ignoring aspiring phrases like "GSoC 2027 aspirant".
+ */
+export function detectPastGsocMention(text?: string | null): string | null {
+  if (!text) return null;
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized) return null;
+
+  // Past-year GSoC pattern: e.g. GSoC'24, GSoC 2025, Google Summer of Code 2023, GSoC'26
+  const pastYearMatch = normalized.match(
+    /\b(?:g\.?s\.?o\.?c\.?|google summer of code)\s*(?:['’-]?\s*(?:20(?:1[5-9]|2[0-6])|1[5-9]|2[0-6])\b)/i
+  );
+  if (pastYearMatch) return pastYearMatch[0];
+
+  // Explicit former/mentor/alumni phrasing
+  const roleMatch = normalized.match(
+    /\b(?:ex[- ]?g\.?s\.?o\.?c\.?|former\s+g\.?s\.?o\.?c\.?|g\.?s\.?o\.?c\.?\s+(?:mentor|alumni|alumnus|selected|contributor|fellow|admin|org\s+admin))\b/i
+  );
+  if (roleMatch) return roleMatch[0];
+
+  return null;
+}
+
+export interface OrgAnalysisContext {
+  orgLogin: string;
+  orgName?: string | null;
+  orgDomains: string[];
+}
+
+export interface ProfileSignalEvaluation {
+  isPrevGsoc: boolean;
+  isEmployee: boolean;
+  isPublicOrgMember: boolean;
+  evidence: string[];
+}
+
+/**
+ * Pure evaluator that checks a contributor's GitHub profile (`bio`, `company`,
+ * `email`, `blog`, `publicOrgs`) for prior GSoC participation or employee/org affiliation.
+ */
+export function analyzeProfileSignals(
+  profile: ContributorProfileCheck,
+  orgContext: OrgAnalysisContext
+): ProfileSignalEvaluation {
+  const evidence: string[] = [];
+  let isPrevGsoc = false;
+  let isEmployee = false;
+  let isPublicOrgMember = false;
+
+  const orgLower = orgContext.orgLogin.toLowerCase();
+  const orgTokens = new Set<string>([orgLower]);
+  if (orgContext.orgName) {
+    const cleanName = orgContext.orgName.trim().toLowerCase();
+    if (cleanName.length >= 3) orgTokens.add(cleanName);
+    for (const part of cleanName.split(/[\s\-_/]+/)) {
+      if (part.length >= 4 && !['the', 'and', 'for', 'open', 'source', 'project', 'org'].includes(part)) {
+        orgTokens.add(part);
+      }
+    }
+  }
+
+  const orgDomains = orgContext.orgDomains.filter((d) => d && !GENERIC_EMAIL_DOMAINS.has(d));
+
+  // 1. Public org membership
+  if (profile.publicOrgs.some((o) => o.toLowerCase() === orgLower)) {
+    isPublicOrgMember = true;
+    evidence.push(`Public member of ${orgContext.orgLogin}`);
+  }
+
+  // 2. Bio check for previous GSoC participation
+  const gsocHit = detectPastGsocMention(profile.bio);
+  if (gsocHit) {
+    isPrevGsoc = true;
+    evidence.push(`GSoC in bio: "${gsocHit}"`);
+  }
+
+  // 3. Company matching org name/login
+  if (profile.company) {
+    const companyLower = profile.company.toLowerCase();
+    for (const token of orgTokens) {
+      const re = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(token)}(?:$|[^a-z0-9])`, 'i');
+      if (re.test(companyLower)) {
+        isEmployee = true;
+        evidence.push(`Company matches org: "${profile.company.trim()}"`);
+        break;
+      }
+    }
+  }
+
+  // 4. Bio check for employee/maintainer/staff/TA/intern affiliation with the org
+  if (profile.bio && !isEmployee) {
+    const bioLower = profile.bio.toLowerCase();
+    const roleRe =
+      /(?:@[a-z0-9]|\b(?:employee|staff|engineer|developer|maintainer|core\s+team|core\s+dev|mentor|intern|research(?:er)?|teaching\s+assistant|professor|faculty|alumni|ex-|former)\b)/i;
+    for (const token of orgTokens) {
+      const orgRe = new RegExp(`(?:^|[^a-z0-9])${escapeRegex(token)}(?:$|[^a-z0-9])`, 'i');
+      if (orgRe.test(bioLower) && roleRe.test(bioLower)) {
+        isEmployee = true;
+        evidence.push(`Org affiliation in bio (${token})`);
+        break;
+      }
+    }
+  }
+
+  // 5. Public email or blog matching org domain
+  const emailDomain = extractDomain(profile.email);
+  if (emailDomain && orgDomains.some((d) => emailDomain === d || emailDomain.endsWith(`.${d}`))) {
+    isEmployee = true;
+    evidence.push(`Org email domain: @${emailDomain}`);
+  }
+
+  const blogDomain = extractDomain(profile.blog);
+  if (
+    !isEmployee &&
+    blogDomain &&
+    orgDomains.some((d) => blogDomain === d || blogDomain.endsWith(`.${d}`))
+  ) {
+    isEmployee = true;
+    evidence.push(`Org website domain: ${blogDomain}`);
+  }
+
+  return { isPrevGsoc, isEmployee, isPublicOrgMember, evidence };
+}
+
+export interface DeepAnalysisProgress {
+  phase: 'org' | 'gsoc-search' | 'profiles';
+  done: number;
+  total: number;
+}
+
+interface RawOrgDetail {
+  name?: string | null;
+  blog?: string | null;
+  email?: string | null;
+}
+
+interface RawUserProfileDetail {
+  login: string;
+  company: string | null;
+  bio: string | null;
+  email: string | null;
+  blog: string | null;
+}
+
+/**
+ * Actively searches GitHub for previous GSoC merged PRs, org metadata,
+ * each candidate's public profile (`bio`, `company`, `email`, `blog`), and
+ * their public org memberships (`/users/{login}/orgs`) to flag past GSoC
+ * contributors and employees/org-affiliated people.
+ */
+export async function deepAnalyzeLeaderboard(
+  result: LeaderboardResult,
+  onRateLimit?: (info: RateLimitInfo) => void,
+  onProgress?: (progress: DeepAnalysisProgress) => void
+): Promise<LeaderboardResult> {
+  const orgLogin = result.isRepo ? result.target.split('/')[0] : result.target;
+  const qualifier = result.isRepo ? `repo:${result.target}` : `org:${result.target}`;
+
+  // Step 1: Fetch org metadata for display name & email/website domains (1 Core call)
+  onProgress?.({ phase: 'org', done: 0, total: 1 });
+  const orgDomains = new Set<string>();
+  let orgName: string | null = null;
+  try {
+    const org = await ghFetch<RawOrgDetail>(
+      `/orgs/${encodeURIComponent(orgLogin)}`,
+      'core',
+      onRateLimit
+    );
+    orgName = org.name ?? null;
+    const blogDomain = extractDomain(org.blog);
+    const emailDomain = extractDomain(org.email);
+    if (blogDomain) orgDomains.add(blogDomain);
+    if (emailDomain) orgDomains.add(emailDomain);
+  } catch {
+    // Ignore 404 (personal account) or Core rate limit
+  }
+  const orgContext: OrgAnalysisContext = {
+    orgLogin,
+    orgName,
+    orgDomains: Array.from(orgDomains),
+  };
+
+  // Step 2: Search historical merged PRs mentioning GSoC before 2026 (1 Search call)
+  onProgress?.({ phase: 'gsoc-search', done: 0, total: 1 });
+  const gsocPrAuthors = new Map<string, number>(); // loginLower -> PR number
+  let gsocPrsFound = 0;
+  try {
+    const q = encodeURIComponent(`is:pr is:merged ${qualifier} GSoC created:<2026-01-01`);
+    const gsocRes = await ghFetch<RawSearchResponse>(
+      `/search/issues?q=${q}&sort=created&order=desc&per_page=100&page=1`,
+      'search',
+      onRateLimit
+    );
+    const items = Array.isArray(gsocRes.items) ? gsocRes.items : [];
+    gsocPrsFound = typeof gsocRes.total_count === 'number' ? gsocRes.total_count : items.length;
+    for (const item of items) {
+      if (item.user?.login) {
+        const lower = item.user.login.toLowerCase();
+        if (!gsocPrAuthors.has(lower)) {
+          gsocPrAuthors.set(lower, item.number);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal if Search API is temporarily rate-limited
+  }
+
+  // Step 3: Inspect public profiles & org memberships for non-bot candidates (cached 24h)
+  const candidates = result.contributors.filter((c) => !c.isBot);
+  const cache = loadProfileSignalCache();
+  const profileMap = new Map<string, ContributorProfileCheck>();
+  let done = 0;
+  let rateLimited = false;
+
+  const concurrency = 5;
+  for (let i = 0; i < candidates.length; i += concurrency) {
+    if (rateLimited) break;
+    const batch = candidates.slice(i, i + concurrency);
+    const settled = await Promise.allSettled(
+      batch.map(async (c) => {
+        const key = c.login.toLowerCase();
+        const cached = cache[key];
+        if (cached) {
+          return cached;
+        }
+        const [userRes, orgsRes] = await Promise.allSettled([
+          ghFetch<RawUserProfileDetail>(
+            `/users/${encodeURIComponent(c.login)}`,
+            'core',
+            onRateLimit
+          ),
+          ghFetch<Array<{ login: string }>>(
+            `/users/${encodeURIComponent(c.login)}/orgs?per_page=100`,
+            'core',
+            onRateLimit
+          ),
+        ]);
+
+        if (userRes.status === 'rejected') {
+          throw userRes.reason;
+        }
+
+        const u = userRes.value;
+        const publicOrgs =
+          orgsRes.status === 'fulfilled' && Array.isArray(orgsRes.value)
+            ? orgsRes.value.map((o) => o.login).filter(Boolean)
+            : [];
+
+        const record: ContributorProfileCheck = {
+          login: u.login,
+          company: u.company ?? null,
+          bio: u.bio ?? null,
+          email: u.email ?? null,
+          blog: u.blog ?? null,
+          publicOrgs,
+          checkedAt: new Date().toISOString(),
+        };
+        cache[key] = record;
+        return record;
+      })
+    );
+
+    for (const s of settled) {
+      done += 1;
+      if (s.status === 'fulfilled') {
+        profileMap.set(s.value.login.toLowerCase(), s.value);
+      } else if (
+        s.status === 'rejected' &&
+        s.reason instanceof GitHubApiError &&
+        (s.reason.isRateLimit || s.reason.isAuthError)
+      ) {
+        rateLimited = true;
+        saveProfileSignalCache(cache);
+        if (s.reason.isAuthError) throw s.reason;
+      }
+    }
+    onProgress?.({ phase: 'profiles', done, total: candidates.length });
+  }
+
+  saveProfileSignalCache(cache);
+
+  // Merge signals back into contributors
+  const updatedContributors: ContributorStat[] = result.contributors.map((c) => {
+    const lower = c.login.toLowerCase();
+    const profile = profileMap.get(lower);
+    const evalRes = profile
+      ? analyzeProfileSignals(profile, orgContext)
+      : { isPrevGsoc: false, isEmployee: false, isPublicOrgMember: false, evidence: [] };
+
+    const evidence = [...evalRes.evidence];
+    let isPrevGsoc = evalRes.isPrevGsoc;
+    const gsocPrNum = gsocPrAuthors.get(lower);
+    if (gsocPrNum !== undefined) {
+      isPrevGsoc = true;
+      evidence.unshift(`Merged pre-2026 GSoC PR (#${gsocPrNum})`);
+    }
+
+    const isPublicOrgMember = c.isPublicOrgMember || evalRes.isPublicOrgMember;
+    const isOrgRelated = c.isOrgRelated || isPublicOrgMember || evalRes.isEmployee;
+    const reasons = new Set(c.excludeReasons);
+    if (isPublicOrgMember) reasons.add('org');
+    if (isPrevGsoc) reasons.add('gsoc');
+    if (evalRes.isEmployee) reasons.add('employee');
+
+    return {
+      ...c,
+      isPrevGsoc,
+      isEmployee: evalRes.isEmployee,
+      isPublicOrgMember,
+      isOrgRelated,
+      profileChecked: Boolean(profile),
+      analysisEvidence: evidence,
+      excludeReasons: Array.from(reasons),
+    };
+  });
+
+  return {
+    ...result,
+    deepAnalyzedAt: new Date().toISOString(),
+    deepAnalyzedCount: profileMap.size,
+    gsocPrsFound,
+    isTruncated: result.isTruncated || rateLimited,
+    truncationReason: rateLimited
+      ? 'Deep profile analysis paused early (Core API rate limit). Add a free GitHub token for 5,000 req/hr to check all profiles.'
+      : result.truncationReason,
+    contributors: updatedContributors,
+  };
 }
 
 export interface LeaderboardProgress {
