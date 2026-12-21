@@ -114,3 +114,11 @@ export interface UnreadInfo {
 }
 
 export type PollIntervalMs = 0 | 60_000 | 120_000 | 300_000 | 600_000;
+
+export interface WatchlistEntry {
+  login: string;
+  name: string | null;
+  avatar_url: string;
+  savedAt: string;
+}
+

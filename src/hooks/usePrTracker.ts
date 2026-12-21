@@ -11,6 +11,7 @@ import type {
   PullRequestSummary,
   RateLimitInfo,
   UnreadInfo,
+  WatchlistEntry,
 } from '../types/github';
 import { DEMO_EVENTS, DEMO_PRS, DEMO_UNREAD, DEMO_USER } from '../utils/demoData';
 import {
@@ -18,9 +19,11 @@ import {
   loadEvents,
   loadRecentUsers,
   loadSnapshots,
+  loadWatchlist,
   saveEvents,
   saveRecentUser,
   saveSnapshots,
+  saveWatchlist,
 } from '../utils/storage';
 
 export function usePrTracker() {
@@ -38,6 +41,7 @@ export function usePrTracker() {
   const [unreadMap, setUnreadMap] = useState<Record<number, UnreadInfo>>({});
   const [events, setEvents] = useState<PrUpdateEvent[]>([]);
   const [recentUsers, setRecentUsers] = useState<string[]>(() => loadRecentUsers());
+  const [watchlist, setWatchlist] = useState<WatchlistEntry[]>(() => loadWatchlist());
 
   const [coreRate, setCoreRate] = useState<RateLimitInfo | null>(null);
   const [searchRate, setSearchRate] = useState<RateLimitInfo | null>(null);
@@ -100,7 +104,23 @@ export function usePrTracker() {
           setEvents([]);
         }
 
-        if (profile) setUser(profile);
+        if (profile) {
+          setUser(profile);
+          setWatchlist((prev) => {
+            const idx = prev.findIndex(
+              (entry) => entry.login.toLowerCase() === profile.login.toLowerCase()
+            );
+            if (idx === -1) return prev;
+            const next = [...prev];
+            next[idx] = {
+              ...next[idx],
+              login: profile.login,
+              name: profile.name,
+              avatar_url: profile.avatar_url,
+            };
+            return saveWatchlist(next);
+          });
+        }
         setPrs(prRes.items);
         setTotalCount(prRes.totalCount);
         setPage(1);
@@ -250,6 +270,36 @@ export function usePrTracker() {
     }
   }, []);
 
+  const isWatchlisted = useCallback(
+    (login: string) => watchlist.some((e) => e.login.toLowerCase() === login.toLowerCase()),
+    [watchlist]
+  );
+
+  const toggleWatchlist = useCallback((profile: GitHubUser) => {
+    if (isDemoRef.current) return;
+    setWatchlist((prev) => {
+      const exists = prev.some((e) => e.login.toLowerCase() === profile.login.toLowerCase());
+      const next = exists
+        ? prev.filter((e) => e.login.toLowerCase() !== profile.login.toLowerCase())
+        : [
+            {
+              login: profile.login,
+              name: profile.name,
+              avatar_url: profile.avatar_url,
+              savedAt: new Date().toISOString(),
+            },
+            ...prev,
+          ];
+      return saveWatchlist(next);
+    });
+  }, []);
+
+  const removeWatchlistUser = useCallback((login: string) => {
+    setWatchlist((prev) =>
+      saveWatchlist(prev.filter((e) => e.login.toLowerCase() !== login.toLowerCase()))
+    );
+  }, []);
+
   // Auto-polling timer + countdown
   useEffect(() => {
     if (!user || pollInterval === 0 || isDemo) {
@@ -287,6 +337,10 @@ export function usePrTracker() {
     unreadCount: Object.keys(unreadMap).length,
     events,
     recentUsers,
+    watchlist,
+    isWatchlisted,
+    toggleWatchlist,
+    removeWatchlistUser,
     coreRate,
     searchRate,
     pollInterval,

@@ -1,5 +1,6 @@
 import {
   Bell,
+  Bookmark,
   CheckCheck,
   ExternalLink,
   FolderGit2,
@@ -11,6 +12,7 @@ import {
   Search,
   Sparkles,
   Sun,
+  X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { ActivityPanel } from './components/ActivityPanel';
@@ -199,6 +201,63 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-5">
+        {/* Watchlist quick-switch bar */}
+        {tracker.watchlist.length > 0 && (
+          <section
+            aria-label="Watchlist"
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface px-3.5 py-2.5"
+          >
+            <span className="inline-flex items-center gap-1.5 pr-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
+              <Bookmark className="h-3.5 w-3.5 text-accent" />
+              Watchlist
+            </span>
+            {tracker.watchlist.map((entry) => {
+              const isActive =
+                !tracker.isDemo &&
+                tracker.user?.login.toLowerCase() === entry.login.toLowerCase();
+              return (
+                <div
+                  key={entry.login}
+                  className={`group inline-flex items-center rounded-full border pl-1 pr-1.5 py-0.5 text-xs transition-colors ${
+                    isActive
+                      ? 'border-accent bg-accent/15 text-accent'
+                      : 'border-border bg-canvas text-fg-muted hover:border-accent/60 hover:text-fg'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInputUser(entry.login);
+                      setStatusFilter('all');
+                      setRepoFilter('all');
+                      setSearchQuery('');
+                      void tracker.loadProfile(entry.login);
+                    }}
+                    className="inline-flex items-center gap-1.5 pr-1 font-mono"
+                    title={`Check @${entry.login}'s PRs`}
+                  >
+                    <img
+                      src={entry.avatar_url}
+                      alt={entry.login}
+                      className="h-4.5 w-4.5 rounded-full border border-border-subtle"
+                    />
+                    <span>@{entry.login}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => tracker.removeWatchlistUser(entry.login)}
+                    aria-label={`Remove @${entry.login} from watchlist`}
+                    title={`Remove @${entry.login}`}
+                    className="rounded-full p-0.5 text-fg-subtle hover:bg-surface-elevated hover:text-pr-closed transition-colors"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+        )}
+
         {/* Error Banner */}
         {tracker.error && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pr-closed/40 bg-pr-closed/10 px-4 py-3 text-sm text-pr-closed">
@@ -317,6 +376,30 @@ export default function App() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {!tracker.isDemo && tracker.user && (
+                  <button
+                    type="button"
+                    onClick={() => tracker.toggleWatchlist(tracker.user!)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      tracker.isWatchlisted(tracker.user.login)
+                        ? 'border-accent/50 bg-accent/12 text-accent hover:bg-accent/20'
+                        : 'border-border bg-canvas text-fg-muted hover:border-accent/50 hover:text-fg'
+                    }`}
+                    title={
+                      tracker.isWatchlisted(tracker.user.login)
+                        ? 'Remove from watchlist'
+                        : 'Save profile to watchlist for one-click checks'
+                    }
+                  >
+                    <Bookmark
+                      className={`h-3.5 w-3.5 ${
+                        tracker.isWatchlisted(tracker.user.login) ? 'fill-current' : ''
+                      }`}
+                    />
+                    {tracker.isWatchlisted(tracker.user.login) ? 'Watchlisted' : 'Watchlist'}
+                  </button>
+                )}
+
                 {tracker.unreadCount > 0 && (
                   <button
                     type="button"

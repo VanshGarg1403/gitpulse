@@ -1,9 +1,34 @@
-import type { PrSnapshot, PrUpdateEvent, PullRequestSummary, UnreadInfo } from '../types/github';
+import type {
+  PrSnapshot,
+  PrUpdateEvent,
+  PullRequestSummary,
+  UnreadInfo,
+  WatchlistEntry,
+} from '../types/github';
 
 const RECENT_KEY = 'pr-pulse:recent-users';
+const WATCHLIST_KEY = 'pr-pulse:watchlist';
 const SNAPSHOT_PREFIX = 'pr-pulse:snapshot:';
 const EVENTS_PREFIX = 'pr-pulse:events:';
 const THEME_KEY = 'pr-pulse:theme';
+
+export function loadWatchlist(): WatchlistEntry[] {
+  try {
+    const raw = localStorage.getItem(WATCHLIST_KEY);
+    return raw ? (JSON.parse(raw) as WatchlistEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveWatchlist(entries: WatchlistEntry[]): WatchlistEntry[] {
+  try {
+    localStorage.setItem(WATCHLIST_KEY, JSON.stringify(entries));
+  } catch {
+    // ignore storage errors
+  }
+  return entries;
+}
 
 export function loadRecentUsers(): string[] {
   try {
