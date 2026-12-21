@@ -120,6 +120,11 @@ export function TokenModal({ open, currentToken, onClose, onSave }: TokenModalPr
                 <ExternalLink className="h-3 w-3" aria-hidden="true" />
               </a>
             </div>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-fg-subtle">
+              Leave <strong className="font-medium text-fg-muted">all scopes unchecked</strong> — no
+              permissions are needed for public profiles. Only check{' '}
+              <code className="font-mono text-fg-muted">repo</code> if you want private repos too.
+            </p>
           </div>
 
           <div className="flex items-start gap-2 rounded-xl border border-border-subtle bg-canvas/70 px-3 py-2.5 text-[11px] leading-relaxed text-fg-muted">
