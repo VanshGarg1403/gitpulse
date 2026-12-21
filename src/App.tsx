@@ -422,7 +422,11 @@ export default function App() {
         {/* Landing page — rich 2-column showcase with live preview stack */}
         {!tracker.user && !tracker.loading && (
           <div className="space-y-6">
-            <section className="relative overflow-hidden rounded-3xl border border-border bg-surface/90 p-6 sm:p-10 shadow-xl shadow-black/20">
+            <section
+              onPointerMove={handleSpotlightMove}
+              style={{ '--glow-color': 'var(--accent)', '--glow-color-alt': 'var(--accent-secondary)' } as CSSProperties}
+              className="spotlight-card hero-spotlight relative overflow-hidden rounded-3xl border border-border bg-surface/90 p-6 sm:p-10 shadow-xl shadow-black/20"
+            >
               <div className="hero-dots pointer-events-none absolute inset-0 opacity-70" aria-hidden="true" />
               <div
                 className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-accent/20 blur-3xl"
@@ -441,9 +445,12 @@ export default function App() {
                     Live GitHub PR, Issue &amp; Repo Monitor
                   </p>
 
-                  <h2 className="animate-fade-up stagger-1 mt-5 text-3xl font-bold tracking-tight text-fg sm:text-5xl sm:leading-[1.08]">
+                  <h2
+                    onPointerMove={handleSpotlightMove}
+                    className="hero-title-interactive animate-fade-up stagger-1 mt-5 text-3xl font-bold tracking-tight sm:text-5xl sm:leading-[1.08]"
+                  >
                     Your GitHub activity,{' '}
-                    <span className="bg-gradient-to-r from-accent via-pr-merged to-accent-secondary bg-clip-text text-transparent">
+                    <span className="hero-title-accent">
                       clearly in focus.
                     </span>
                   </h2>

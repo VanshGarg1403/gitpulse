@@ -301,6 +301,66 @@
   }
 }
 
+/* Larger spotlight radius for the main landing hero card */
+.hero-spotlight::before {
+  background: radial-gradient(
+    520px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--accent) 22%, transparent),
+    color-mix(in srgb, var(--accent-secondary) 12%, transparent) 38%,
+    transparent 70%
+  );
+}
+
+.hero-spotlight::after {
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--accent) 85%, transparent),
+    color-mix(in srgb, var(--accent-secondary) 45%, transparent) 42%,
+    transparent 74%
+  );
+}
+
+/* Cursor-reactive headline shimmer inside the landing hero */
+.hero-title-interactive {
+  color: var(--fg-primary);
+  transition: opacity 180ms var(--ease-out);
+}
+
+.hero-title-accent {
+  background-image: linear-gradient(
+    90deg,
+    var(--accent),
+    var(--pr-merged),
+    var(--accent-secondary)
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hero-title-interactive:hover {
+    background-image: radial-gradient(
+      240px circle at var(--mx, 50%) var(--my, 50%),
+      var(--accent-secondary),
+      var(--accent) 42%,
+      var(--fg-primary) 78%
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .hero-title-interactive:hover .hero-title-accent {
+    background-image: radial-gradient(
+      220px circle at var(--mx, 50%) var(--my, 50%),
+      var(--fg-primary),
+      var(--accent-secondary) 42%,
+      var(--accent) 82%
+    );
+  }
+}
+
 /* Respect reduced motion preferences */
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-in,
@@ -326,5 +386,19 @@
   .spotlight-card::before,
   .spotlight-card::after {
     display: none;
+  }
+
+  .hero-title-interactive:hover {
+    background-image: none;
+    color: var(--fg-primary);
+  }
+
+  .hero-title-interactive:hover .hero-title-accent {
+    background-image: linear-gradient(
+      90deg,
+      var(--accent),
+      var(--pr-merged),
+      var(--accent-secondary)
+    );
   }
 }
