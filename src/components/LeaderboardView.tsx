@@ -148,6 +148,8 @@ export function LeaderboardView({
         setAnalyzeProgress(p)
       );
       setResult(enriched);
+      // Automatically remove all sorted-out IDs to focus on potential GSoC 2027 contributors
+      toggleGsocOnly(true);
     } catch (err) {
       setError(err instanceof Error ? err : new Error('Failed to deep-analyze contributors.'));
     } finally {
@@ -226,6 +228,7 @@ export function LeaderboardView({
     for (const c of result.contributors) {
       const isManual = manuallyHiddenSet.has(c.login.toLowerCase());
       const isOrgFlag =
+        c.isOrgRelated ||
         c.authorAssociation === 'OWNER' ||
         c.authorAssociation === 'MEMBER' ||
         c.authorAssociation === 'COLLABORATOR' ||
@@ -344,7 +347,7 @@ export function LeaderboardView({
     return `Analyzing profiles & orgs… ${analyzeProgress.done}/${analyzeProgress.total}`;
   }, [analyzing, analyzeProgress]);
 
-  const renderRow = (c: ContributorStat, isOpenOnly: boolean) => {
+  const renderRow = (c: ContributorStat, rank: number, isOpenOnly: boolean) => {
     const isYou = highlightLower !== '' && c.login.toLowerCase() === highlightLower;
     const total = c.merged + c.open;
     const mergedPct = (c.merged / axis.max) * 100;
@@ -356,6 +359,14 @@ export function LeaderboardView({
         ? `${c.merged} merged · ${c.open} open`
         : `${c.merged} merged`;
     const badges = getReasonBadges(c);
+    const rankClass =
+      rank === 1
+        ? 'border-amber-400/50 bg-amber-400/15 text-amber-500 dark:text-amber-300'
+        : rank === 2
+          ? 'border-slate-300/45 bg-slate-300/15 text-slate-500 dark:text-slate-300'
+          : rank === 3
+            ? 'border-orange-500/45 bg-orange-500/15 text-orange-600 dark:text-orange-400'
+            : 'border-border-subtle bg-canvas/70 text-fg-subtle';
 
     return (
       <div
@@ -367,9 +378,15 @@ export function LeaderboardView({
             : 'border border-transparent hover:bg-surface-elevated/60'
         }`}
       >
-        {/* Contributor identity: avatar, @login, GitHub ID, external link */}
-        <div className="flex w-[258px] shrink-0 items-center justify-end gap-2 pr-4">
-          <div className="flex min-w-0 flex-col items-end">
+        {/* Rank badge + Contributor identity: avatar, @login, GitHub ID, external link */}
+        <div className="flex w-[280px] shrink-0 items-center justify-end gap-2 pr-4">
+          <span
+            className={`inline-flex h-5 min-w-[28px] shrink-0 items-center justify-center rounded-md border px-1.5 font-mono text-[10px] font-bold tabular-nums ${rankClass}`}
+            title={`Rank #${rank}`}
+          >
+            #{rank}
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col items-end">
             <div className="flex max-w-full items-center gap-1.5">
               {badges.slice(0, 2).map((b) => (
                 <span
@@ -691,7 +708,7 @@ export function LeaderboardView({
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle pb-5">
             <div>
               <h3 className="text-xl font-bold tracking-tight text-fg sm:text-2xl">
-                {result.target} — {gsocOnly ? 'Potential GSoC 2027 Competitors' : 'Active Contributors'}
+                {result.target} — {gsocOnly ? 'Potential GSoC 2027 Contributors' : 'Active Contributors'}
               </h3>
               <p className="mt-1 text-sm text-fg-muted">
                 Merged vs. Open PRs on {result.target} · {formattedDate}
@@ -699,7 +716,7 @@ export function LeaderboardView({
               </p>
               <p className="mt-0.5 text-xs text-fg-subtle">
                 {excludedStats.total > 0
-                  ? `Excluded ${excludedStats.total}: ${[
+                  ? `Removed ${excludedStats.total} excluded account${excludedStats.total === 1 ? '' : 's'}: ${[
                       excludedStats.bots > 0 ? `${excludedStats.bots} bots` : null,
                       excludedStats.gsoc > 0 ? `${excludedStats.gsoc} prev GSoC` : null,
                       excludedStats.employees > 0 ? `${excludedStats.employees} employees` : null,
@@ -710,7 +727,7 @@ export function LeaderboardView({
                       .filter(Boolean)
                       .join(' · ')}`
                   : 'Showing all active contributors'}
-                {' · '}Showing {visibleContributors.length} contributors
+                {' · '}Ranked {visibleContributors.length} potential contributor{visibleContributors.length === 1 ? '' : 's'}
                 {result.deepAnalyzedAt
                   ? ` · Deep-analyzed ${result.deepAnalyzedCount ?? 0} profiles (${result.gsocPrsFound ?? 0} past GSoC PRs checked)`
                   : ''}
@@ -783,7 +800,7 @@ export function LeaderboardView({
                   {/* Gridlines positioned over the bar column */}
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-[266px] right-[168px]"
+                    className="pointer-events-none absolute inset-y-0 left-[288px] right-[168px]"
                   >
                     {axis.ticks.map((tick) => {
                       const leftPct = (tick / axis.max) * 100;
@@ -799,7 +816,7 @@ export function LeaderboardView({
 
                   {/* Top section: Merged >= 1 */}
                   <div className="relative z-10 space-y-1.5">
-                    {withMerged.map((c) => renderRow(c, false))}
+                    {withMerged.map((c, idx) => renderRow(c, idx + 1, false))}
                   </div>
 
                   {/* Subtle divider between merged contributors and open-only contributors */}
@@ -809,12 +826,12 @@ export function LeaderboardView({
 
                   {/* Bottom section: Open PRs only */}
                   <div className="relative z-10 space-y-1.5">
-                    {openOnly.map((c) => renderRow(c, true))}
+                    {openOnly.map((c, idx) => renderRow(c, withMerged.length + idx + 1, true))}
                   </div>
 
                   {/* X-axis line & ticks */}
                   <div className="relative mt-4 h-6 border-t border-border">
-                    <div className="absolute inset-x-0 top-1.5 left-[266px] right-[168px]">
+                    <div className="absolute inset-x-0 top-1.5 left-[288px] right-[168px]">
                       {axis.ticks.map((tick) => {
                         const leftPct = (tick / axis.max) * 100;
                         return (
