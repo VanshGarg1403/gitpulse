@@ -9,7 +9,15 @@ import type {
   TimelineItem,
 } from '../types/github';
 
+import { loadToken } from '../utils/storage';
+
 const API_BASE = 'https://api.github.com';
+
+let authToken: string = loadToken();
+
+export function setAuthToken(token: string): void {
+  authToken = token.trim();
+}
 
 export class GitHubApiError extends Error {
   status: number;
@@ -43,10 +51,15 @@ async function ghFetch<T>(
   bucket: 'core' | 'search',
   onRateLimit?: (info: RateLimitInfo) => void
 ): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+  };
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      Accept: 'application/vnd.github+json',
-    },
+    headers,
   });
 
   const rate = extractRateLimit(res, bucket);
@@ -64,7 +77,9 @@ async function ghFetch<T>(
     if (isRateLimit) {
       const resetAt = rate?.reset;
       throw new GitHubApiError(
-        'GitHub public API rate limit reached. Please wait a moment for it to reset.',
+        authToken
+          ? 'GitHub API rate limit reached for your token. Please wait for it to reset.'
+          : 'GitHub public API rate limit reached (60/hr). Add a free GitHub token for 5,000 req/hr or wait for reset.',
         res.status,
         resetAt,
         true

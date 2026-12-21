@@ -14,6 +14,25 @@ const SNAPSHOT_PREFIX = 'pr-pulse:snapshot:';
 const EVENTS_PREFIX = 'pr-pulse:events:';
 const CACHE_PREFIX = 'pr-pulse:cache:';
 const THEME_KEY = 'pr-pulse:theme';
+const TOKEN_KEY = 'pr-pulse:github-token';
+
+export function loadToken(): string {
+  try {
+    return localStorage.getItem(TOKEN_KEY)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveToken(token: string): void {
+  const clean = token.trim();
+  try {
+    if (clean) localStorage.setItem(TOKEN_KEY, clean);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface CachedProfileData {
   user: GitHubUser;

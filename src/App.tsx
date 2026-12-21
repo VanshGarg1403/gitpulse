@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FolderGit2,
   GitPullRequest,
+  KeyRound,
   LayoutList,
   Loader2,
   Moon,
@@ -21,11 +22,12 @@ import { IssueDetailDrawer } from './components/IssueDetailDrawer';
 import { PrCard } from './components/PrCard';
 import { PrDetailDrawer } from './components/PrDetailDrawer';
 import { StatsBar, type StatusFilter } from './components/StatsBar';
+import { TokenModal } from './components/TokenModal';
 import { usePrTracker } from './hooks/usePrTracker';
-import { GitHubApiError } from './services/github';
+import { GitHubApiError, setAuthToken } from './services/github';
 import type { IssueSummary, PollIntervalMs, PullRequestSummary } from './types/github';
 import { formatCountdown, timeAgo } from './utils/format';
-import { loadTheme, saveTheme } from './utils/storage';
+import { loadTheme, loadToken, saveTheme, saveToken } from './utils/storage';
 
 type SortOption = 'updated' | 'newest' | 'comments' | 'unread';
 type ViewMode = 'list' | 'repos';
@@ -46,8 +48,20 @@ export default function App() {
   const [selectedPr, setSelectedPr] = useState<PullRequestSummary | null>(null);
   const [selectedIssue, setSelectedIssue] = useState<IssueSummary | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [tokenModalOpen, setTokenModalOpen] = useState(false);
+  const [ghToken, setGhToken] = useState<string>(() => loadToken());
   const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
   const initializedFromUrl = useRef(false);
+
+  const handleSaveToken = (nextToken: string) => {
+    setGhToken(nextToken);
+    saveToken(nextToken);
+    setAuthToken(nextToken);
+    const active = tracker.user?.login || inputUser.trim();
+    if (active) {
+      void tracker.loadProfile(active, { force: true });
+    }
+  };
 
   useEffect(() => {
     const root = document.documentElement;
@@ -288,6 +302,26 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setTokenModalOpen(true)}
+              aria-label="GitHub token settings"
+              title={ghToken ? 'GitHub token active (5,000 req/hr)' : 'Add optional GitHub token (5,000 req/hr)'}
+              className={`relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                ghToken
+                  ? 'border-pr-open/45 bg-pr-open/12 text-pr-open hover:bg-pr-open/20'
+                  : 'border-border bg-canvas text-fg-muted hover:bg-surface-elevated hover:text-fg'
+              }`}
+            >
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              {ghToken && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-pr-open"
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border bg-canvas text-fg-muted transition-colors duration-150 hover:bg-surface-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -371,6 +405,16 @@ export default function App() {
                 </p>
               )}
             </div>
+            {rateLimitWarning && (
+              <button
+                type="button"
+                onClick={() => setTokenModalOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:border-accent/60 hover:bg-surface-elevated"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                {ghToken ? 'Update Token' : 'Add GitHub Token'}
+              </button>
+            )}
           </div>
         )}
 
@@ -1028,6 +1072,13 @@ export default function App() {
         onOpenPr={handleOpenPrById}
         onMarkAllRead={tracker.markAllRead}
         onClearEvents={tracker.clearEvents}
+      />
+
+      <TokenModal
+        open={tokenModalOpen}
+        currentToken={ghToken}
+        onClose={() => setTokenModalOpen(false)}
+        onSave={handleSaveToken}
       />
     </div>
   );
