@@ -1,6 +1,9 @@
 import type {
   GitHubUser,
   IssueSummary,
+  MaintainerEntry,
+  MergedPrRef,
+  OrgScanResult,
   PrLabel,
   PrStatus,
   PullRequestDetail,
@@ -9,7 +12,7 @@ import type {
   TimelineItem,
 } from '../types/github';
 
-import { loadToken } from '../utils/storage.ts';
+import { loadMergedByCache, loadToken, saveMergedByCache } from '../utils/storage.ts';
 
 const API_BASE = 'https://api.github.com';
 
@@ -441,4 +444,188 @@ export async function fetchPullRequestActivity(
   ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
   return { detail, timeline, partialErrors };
+}
+
+interface RawPrMergerDetail {
+  merged_at: string | null;
+  merged_by: { login: string; avatar_url: string; html_url: string } | null;
+}
+
+/**
+ * Pure aggregator so maintainer leaderboard logic is easily unit-tested.
+ */
+export function aggregateMaintainers(
+  records: Array<{
+    merger: { login: string; avatar_url: string; html_url: string };
+    pr: MergedPrRef;
+  }>
+): { maintainers: MaintainerEntry[]; repos: string[] } {
+  const byLogin = new Map<string, MaintainerEntry>();
+  const repoSet = new Set<string>();
+
+  for (const { merger, pr } of records) {
+    repoSet.add(pr.repoFullName);
+    const existing = byLogin.get(merger.login);
+    if (!existing) {
+      byLogin.set(merger.login, {
+        login: merger.login,
+        avatar_url: merger.avatar_url,
+        html_url: merger.html_url,
+        mergedCount: 1,
+        repos: [pr.repoFullName],
+        lastMergedAt: pr.merged_at,
+        recentPrs: [pr],
+      });
+    } else {
+      existing.mergedCount += 1;
+      if (!existing.repos.includes(pr.repoFullName)) {
+        existing.repos.push(pr.repoFullName);
+      }
+      if (new Date(pr.merged_at).getTime() > new Date(existing.lastMergedAt).getTime()) {
+        existing.lastMergedAt = pr.merged_at;
+      }
+      existing.recentPrs.push(pr);
+    }
+  }
+
+  const maintainers = Array.from(byLogin.values())
+    .map((m) => ({
+      ...m,
+      repos: m.repos.sort((a, b) => a.localeCompare(b)),
+      recentPrs: m.recentPrs.sort(
+        (a, b) => new Date(b.merged_at).getTime() - new Date(a.merged_at).getTime()
+      ),
+    }))
+    .sort((a, b) => {
+      if (b.mergedCount !== a.mergedCount) return b.mergedCount - a.mergedCount;
+      return new Date(b.lastMergedAt).getTime() - new Date(a.lastMergedAt).getTime();
+    });
+
+  return {
+    maintainers,
+    repos: Array.from(repoSet).sort((a, b) => a.localeCompare(b)),
+  };
+}
+
+/**
+ * Scans the latest merged PRs for a GitHub organization or repository and
+ * resolves who actually clicked "Merge" (`merged_by`). Uses a permanent
+ * localStorage cache because `merged_by` is immutable once merged.
+ */
+export async function fetchOrgMaintainers(
+  target: string,
+  isRepo: boolean,
+  sampleSize: number,
+  onRateLimit?: (info: RateLimitInfo) => void,
+  onProgress?: (done: number, total: number) => void
+): Promise<OrgScanResult> {
+  const qualifier = isRepo ? `repo:${target}` : `org:${target}`;
+  const q = encodeURIComponent(`is:pr is:merged ${qualifier}`);
+  const searchRes = await ghFetch<RawSearchResponse>(
+    `/search/issues?q=${q}&sort=updated&order=desc&per_page=${sampleSize}&page=1`,
+    'search',
+    onRateLimit
+  );
+
+  const items = Array.isArray(searchRes.items) ? searchRes.items : [];
+  const cache = loadMergedByCache();
+  let cacheHits = 0;
+  let done = 0;
+
+  const records: Array<{
+    merger: { login: string; avatar_url: string; html_url: string };
+    pr: MergedPrRef;
+  }> = [];
+
+  const concurrency = 5;
+  for (let i = 0; i < items.length; i += concurrency) {
+    const batch = items.slice(i, i + concurrency);
+    const results = await Promise.allSettled(
+      batch.map(async (item) => {
+        const { repoFullName } = parseRepoFullName(item.repository_url);
+        const cached = cache[item.id];
+        if (cached) {
+          cacheHits += 1;
+          return {
+            merger: {
+              login: cached.login,
+              avatar_url: cached.avatar_url,
+              html_url: cached.html_url,
+            },
+            pr: {
+              id: item.id,
+              number: item.number,
+              title: item.title,
+              repoFullName,
+              html_url: item.html_url,
+              merged_at: cached.merged_at ?? item.pull_request?.merged_at ?? item.updated_at,
+              authorLogin: item.user?.login ?? 'ghost',
+            },
+          };
+        }
+
+        const detail = await ghFetch<RawPrMergerDetail>(
+          `/repos/${encodeRepoPath(repoFullName)}/pulls/${item.number}`,
+          'core',
+          onRateLimit
+        );
+
+        if (!detail.merged_by) return null;
+
+        const entry = {
+          login: detail.merged_by.login,
+          avatar_url: detail.merged_by.avatar_url,
+          html_url: detail.merged_by.html_url,
+          merged_at: detail.merged_at,
+        };
+        cache[item.id] = entry;
+
+        return {
+          merger: {
+            login: entry.login,
+            avatar_url: entry.avatar_url,
+            html_url: entry.html_url,
+          },
+          pr: {
+            id: item.id,
+            number: item.number,
+            title: item.title,
+            repoFullName,
+            html_url: item.html_url,
+            merged_at: detail.merged_at ?? item.pull_request?.merged_at ?? item.updated_at,
+            authorLogin: item.user?.login ?? 'ghost',
+          },
+        };
+      })
+    );
+
+    for (const res of results) {
+      done += 1;
+      if (res.status === 'fulfilled' && res.value) {
+        records.push(res.value);
+      } else if (res.status === 'rejected' && res.reason instanceof GitHubApiError) {
+        // Bubble up rate-limit / auth errors immediately after persisting partial cache
+        if (res.reason.isRateLimit || res.reason.isAuthError) {
+          saveMergedByCache(cache);
+          throw res.reason;
+        }
+      }
+    }
+    onProgress?.(done, items.length);
+  }
+
+  saveMergedByCache(cache);
+
+  const { maintainers, repos } = aggregateMaintainers(records);
+
+  return {
+    target,
+    isRepo,
+    scannedCount: items.length,
+    totalMergedFound: typeof searchRes.total_count === 'number' ? searchRes.total_count : items.length,
+    cacheHits,
+    maintainers,
+    repos,
+    scannedAt: new Date().toISOString(),
+  };
 }

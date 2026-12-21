@@ -21,6 +21,45 @@ const EVENTS_PREFIX = `${PREFIX}events:`;
 const CACHE_PREFIX = `${PREFIX}cache:`;
 const THEME_KEY = `${PREFIX}theme`;
 const TOKEN_KEY = `${PREFIX}github-token`;
+const MERGED_BY_KEY = `${PREFIX}merged-by-cache`;
+
+export interface MergedByCacheEntry {
+  login: string;
+  avatar_url: string;
+  html_url: string;
+  merged_at: string | null;
+}
+
+export function loadMergedByCache(): Record<number, MergedByCacheEntry> {
+  migrateLegacyStorageKeys();
+  try {
+    const raw = localStorage.getItem(MERGED_BY_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<number, MergedByCacheEntry>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveMergedByCache(entries: Record<number, MergedByCacheEntry>): void {
+  migrateLegacyStorageKeys();
+  try {
+    // Keep cache bounded to most recent 500 PRs to avoid bloating localStorage
+    const keys = Object.keys(entries);
+    if (keys.length > 500) {
+      const trimmed: Record<number, MergedByCacheEntry> = {};
+      for (const k of keys.slice(keys.length - 500)) {
+        trimmed[Number(k)] = entries[Number(k)];
+      }
+      localStorage.setItem(MERGED_BY_KEY, JSON.stringify(trimmed));
+      return;
+    }
+    localStorage.setItem(MERGED_BY_KEY, JSON.stringify(entries));
+  } catch {
+    // ignore quota exceeded
+  }
+}
 
 let migrated = false;
 

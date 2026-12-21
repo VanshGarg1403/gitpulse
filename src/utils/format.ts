@@ -63,3 +63,29 @@ export function normalizeGitHubUsername(raw: string): string | null {
   }
   return s;
 }
+
+/**
+ * Normalizes a GitHub org or repo target from raw input like "openMF",
+ * "@facebook", "facebook/react", or "https://github.com/facebook/react".
+ */
+export function normalizeOrgOrRepo(raw: string): { value: string; isRepo: boolean } | null {
+  let s = raw.trim();
+  if (!s) return null;
+  s = s.replace(/^https?:\/\/(www\.)?github\.com\//i, '');
+  s = s.replace(/^(www\.)?github\.com\//i, '');
+  s = s.replace(/^@+/, '');
+  const parts = s.split(/[?#]/)[0]?.split('/').filter(Boolean) ?? [];
+  if (parts.length === 0) return null;
+
+  const validSegment = /^[a-z\d](?:[a-z\d._-]*[a-z\d])?$/i;
+  if (parts.length >= 2) {
+    const owner = parts[0];
+    const repo = parts[1];
+    if (!validSegment.test(owner) || !validSegment.test(repo)) return null;
+    return { value: `${owner}/${repo}`, isRepo: true };
+  }
+
+  const org = parts[0];
+  if (!/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(org)) return null;
+  return { value: org, isRepo: false };
+}

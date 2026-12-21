@@ -154,4 +154,35 @@ export interface IssueSummary {
   };
 }
 
+export interface MergedPrRef {
+  id: number;
+  number: number;
+  title: string;
+  repoFullName: string;
+  html_url: string;
+  merged_at: string;
+  authorLogin: string;
+}
+
+export interface MaintainerEntry {
+  login: string;
+  avatar_url: string;
+  html_url: string;
+  mergedCount: number;
+  repos: string[];
+  lastMergedAt: string;
+  recentPrs: MergedPrRef[];
+}
+
+export interface OrgScanResult {
+  target: string; // e.g. "openMF" or "facebook/react"
+  isRepo: boolean;
+  scannedCount: number;
+  totalMergedFound: number;
+  cacheHits: number;
+  maintainers: MaintainerEntry[];
+  repos: string[];
+  scannedAt: string;
+}
+
 

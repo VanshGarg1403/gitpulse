@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { getContrastText, normalizeGitHubUsername } from './format.ts';
+import { getContrastText, normalizeGitHubUsername, normalizeOrgOrRepo } from './format.ts';
 import { dedupeEvents, diffIssues, diffPullRequests, mergeById } from './storage.ts';
-import { deriveStatus, encodeRepoPath, parseRepoFullName } from '../services/github.ts';
+import { aggregateMaintainers, deriveStatus, encodeRepoPath, parseRepoFullName } from '../services/github.ts';
 import type { IssueSummary, PullRequestSummary } from '../types/github.ts';
 
 function makePr(overrides: Partial<PullRequestSummary> = {}): PullRequestSummary {
@@ -134,5 +134,68 @@ describe('getContrastText', () => {
     assert.equal(getContrastText('ffffff'), '#1f2328');
     assert.equal(getContrastText('000000'), '#ffffff');
     assert.equal(getContrastText('bad'), '#ffffff');
+  });
+});
+
+describe('maintainers', () => {
+  it('normalizes org and repo targets from plain names or URLs', () => {
+    assert.deepEqual(normalizeOrgOrRepo('openMF'), { value: 'openMF', isRepo: false });
+    assert.deepEqual(normalizeOrgOrRepo('@AlgoUniversity-Elevate'), {
+      value: 'AlgoUniversity-Elevate',
+      isRepo: false,
+    });
+    assert.deepEqual(normalizeOrgOrRepo('https://github.com/facebook/react/pulls'), {
+      value: 'facebook/react',
+      isRepo: true,
+    });
+    assert.equal(normalizeOrgOrRepo(''), null);
+    assert.equal(normalizeOrgOrRepo('bad org name'), null);
+  });
+
+  it('aggregates maintainers ranked by merge count and repos', () => {
+    const res = aggregateMaintainers([
+      {
+        merger: { login: 'alice', avatar_url: 'a', html_url: 'ha' },
+        pr: {
+          id: 1,
+          number: 1,
+          title: 'PR 1',
+          repoFullName: 'org/repo-b',
+          html_url: 'u1',
+          merged_at: '2026-01-01T00:00:00Z',
+          authorLogin: 'bob',
+        },
+      },
+      {
+        merger: { login: 'alice', avatar_url: 'a', html_url: 'ha' },
+        pr: {
+          id: 2,
+          number: 2,
+          title: 'PR 2',
+          repoFullName: 'org/repo-a',
+          html_url: 'u2',
+          merged_at: '2026-01-03T00:00:00Z',
+          authorLogin: 'carol',
+        },
+      },
+      {
+        merger: { login: 'dave', avatar_url: 'd', html_url: 'hd' },
+        pr: {
+          id: 3,
+          number: 3,
+          title: 'PR 3',
+          repoFullName: 'org/repo-a',
+          html_url: 'u3',
+          merged_at: '2026-01-04T00:00:00Z',
+          authorLogin: 'eve',
+        },
+      },
+    ]);
+    assert.equal(res.maintainers.length, 2);
+    assert.equal(res.maintainers[0].login, 'alice');
+    assert.equal(res.maintainers[0].mergedCount, 2);
+    assert.deepEqual(res.maintainers[0].repos, ['org/repo-a', 'org/repo-b']);
+    assert.equal(res.maintainers[0].recentPrs[0].id, 2);
+    assert.deepEqual(res.repos, ['org/repo-a', 'org/repo-b']);
   });
 });

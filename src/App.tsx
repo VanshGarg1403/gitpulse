@@ -19,6 +19,7 @@ import { type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } f
 import { ActivityPanel } from './components/ActivityPanel';
 import { IssueCard } from './components/IssueCard';
 import { IssueDetailDrawer } from './components/IssueDetailDrawer';
+import { MaintainersView } from './components/MaintainersView';
 import { PrCard } from './components/PrCard';
 import { PrDetailDrawer } from './components/PrDetailDrawer';
 import { StatsBar, type StatusFilter } from './components/StatsBar';
@@ -34,11 +35,14 @@ type SortOption = 'updated' | 'newest' | 'comments' | 'unread';
 type ViewMode = 'list' | 'repos';
 type SectionTab = 'prs' | 'issues';
 type IssueStateFilter = 'all' | 'open' | 'closed';
+type AppMode = 'profiles' | 'maintainers';
 
 export default function App() {
   const tracker = usePrTracker();
 
   const [inputUser, setInputUser] = useState('');
+  const [appMode, setAppMode] = useState<AppMode>('profiles');
+  const [orgTarget, setOrgTarget] = useState('');
   const [activeSection, setActiveSection] = useState<SectionTab>('prs');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [issueStateFilter, setIssueStateFilter] = useState<IssueStateFilter>('all');
@@ -75,13 +79,20 @@ export default function App() {
     }
   }, [theme]);
 
-  // Restore ?user= & ?tab= from URL once on initial load
+  // Restore ?mode=, ?org=, ?user=, & ?tab= from URL once on initial load
   useEffect(() => {
     if (initializedFromUrl.current) return;
     initializedFromUrl.current = true;
     const params = new URLSearchParams(window.location.search);
+    const urlMode = params.get('mode');
+    const urlOrg = params.get('org')?.trim();
     const urlUser = params.get('user')?.trim();
     const urlTab = params.get('tab');
+    if (urlMode === 'maintainers' || urlOrg) {
+      setAppMode('maintainers');
+      if (urlOrg) setOrgTarget(urlOrg);
+      return;
+    }
     if (urlTab === 'issues' || urlTab === 'prs') {
       setActiveSection(urlTab);
     }
@@ -92,19 +103,25 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep URL synced with active profile & tab for shareable links
+  // Keep URL synced with active mode/profile/org for shareable links
   useEffect(() => {
+    const params = new URLSearchParams();
+    if (appMode === 'maintainers') {
+      params.set('mode', 'maintainers');
+      if (orgTarget) params.set('org', orgTarget);
+      window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+      return;
+    }
     if (!tracker.user) return;
-    const params = new URLSearchParams(window.location.search);
     params.set('user', tracker.user.login);
     params.set('tab', activeSection);
-    const nextUrl = `${window.location.pathname}?${params.toString()}`;
-    window.history.replaceState(null, '', nextUrl);
-  }, [tracker.user, activeSection]);
+    window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+  }, [appMode, orgTarget, tracker.user, activeSection]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!inputUser.trim()) return;
+    setAppMode('profiles');
     setActiveSection('prs');
     setStatusFilter('all');
     setIssueStateFilter('all');
@@ -250,16 +267,46 @@ export default function App() {
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-border/80 bg-surface/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-accent-secondary text-white shadow-md shadow-accent/25">
-              <GitPullRequest className="h-4 w-4" aria-hidden="true" />
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-accent-secondary text-white shadow-md shadow-accent/25">
+                <GitPullRequest className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h1 translate="no" className="text-sm font-bold tracking-tight text-fg">
+                  GitPulse
+                </h1>
+                <p className="text-[11px] text-fg-subtle">PR &amp; Issue Tracker</p>
+              </div>
             </div>
-            <div>
-              <h1 translate="no" className="text-sm font-bold tracking-tight text-fg">
-                GitPulse
-              </h1>
-              <p className="text-[11px] text-fg-subtle">PR &amp; Issue Tracker</p>
-            </div>
+
+            <nav
+              aria-label="App mode"
+              className="inline-flex rounded-lg border border-border bg-canvas p-0.5 text-xs font-medium"
+            >
+              <button
+                type="button"
+                onClick={() => setAppMode('profiles')}
+                className={`cursor-pointer rounded-md px-2.5 py-1 transition-colors ${
+                  appMode === 'profiles'
+                    ? 'bg-accent text-accent-fg shadow-xs'
+                    : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                Profiles
+              </button>
+              <button
+                type="button"
+                onClick={() => setAppMode('maintainers')}
+                className={`cursor-pointer rounded-md px-2.5 py-1 transition-colors ${
+                  appMode === 'maintainers'
+                    ? 'bg-pr-merged text-slate-950 shadow-xs'
+                    : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                Maintainers
+              </button>
+            </nav>
           </div>
 
           <form onSubmit={handleSubmit} className="flex w-full max-w-md flex-1 items-center gap-2">
@@ -340,6 +387,25 @@ export default function App() {
       </header>
 
       <main id="main-content" className="mx-auto max-w-6xl space-y-4 px-4 py-6 sm:px-6">
+        {appMode === 'maintainers' ? (
+          <MaintainersView
+            initialTarget={orgTarget}
+            hasToken={Boolean(ghToken)}
+            onRateLimit={tracker.handleRateLimit}
+            onOpenTokenModal={() => setTokenModalOpen(true)}
+            onTargetChange={setOrgTarget}
+            onTrackUser={(login) => {
+              setAppMode('profiles');
+              setInputUser(login);
+              setActiveSection('prs');
+              setStatusFilter('all');
+              setRepoFilter('all');
+              setSearchQuery('');
+              void tracker.loadProfile(login);
+            }}
+          />
+        ) : (
+        <>
         {/* Watchlist quick-switch bar */}
         {tracker.watchlist.length > 0 && (
           <section
@@ -1109,6 +1175,8 @@ export default function App() {
             )}
             </div>
           </>
+        )}
+        </>
         )}
       </main>
 
