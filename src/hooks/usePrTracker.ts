@@ -4,6 +4,7 @@ import {
   fetchUserIssues,
   fetchUserPullRequests,
   GitHubApiError,
+  SEARCH_API_MAX_ITEMS,
 } from '../services/github';
 import type {
   GitHubUser,
@@ -15,24 +16,26 @@ import type {
   UnreadInfo,
   WatchlistEntry,
 } from '../types/github';
+import { normalizeGitHubUsername } from '../utils/format';
 import {
-  DEMO_EVENTS,
-  DEMO_ISSUES,
-  DEMO_PRS,
-  DEMO_UNREAD,
-  DEMO_USER,
-} from '../utils/demoData';
-import {
+  dedupeEvents,
+  diffIssues,
   diffPullRequests,
   loadCachedProfile,
   loadEvents,
+  loadIssueSnapshots,
   loadRecentUsers,
   loadSnapshots,
+  loadUnreadMap,
   loadWatchlist,
+  mergeById,
   saveCachedProfile,
   saveEvents,
+  saveIssueSnapshots,
   saveRecentUser,
+  saveSingleSnapshot,
   saveSnapshots,
+  saveUnreadMap,
   saveWatchlist,
 } from '../utils/storage';
 
@@ -52,7 +55,6 @@ export function usePrTracker() {
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<GitHubApiError | Error | null>(null);
-  const [isDemo, setIsDemo] = useState(false);
 
   const [unreadMap, setUnreadMap] = useState<Record<number, UnreadInfo>>({});
   const [events, setEvents] = useState<PrUpdateEvent[]>([]);
@@ -67,7 +69,7 @@ export function usePrTracker() {
   const [nextPollInSec, setNextPollInSec] = useState<number>(0);
 
   const activeUserRef = useRef('');
-  const isDemoRef = useRef(false);
+  const lastPollAtRef = useRef(0);
 
   const handleRateLimit = useCallback((info: RateLimitInfo) => {
     if (info.bucket === 'core') setCoreRate(info);
@@ -76,13 +78,22 @@ export function usePrTracker() {
 
   const loadProfile = useCallback(
     async (rawUsername: string, opts: { silent?: boolean; force?: boolean } = {}) => {
-      const target = rawUsername.trim().replace(/^@/, '');
-      if (!target) return;
+      const target = normalizeGitHubUsername(rawUsername);
+      if (!target) {
+        if (!opts.silent) {
+          setError(
+            new Error(
+              'Enter a valid GitHub username (e.g. torvalds) or profile URL — no spaces or invalid characters.'
+            )
+          );
+        }
+        return;
+      }
 
-      const isSameUser = activeUserRef.current.toLowerCase() === target.toLowerCase() && !isDemoRef.current;
+      const isSameUser = activeUserRef.current.toLowerCase() === target.toLowerCase();
       const cached = loadCachedProfile(target);
 
-      // Serve fresh cache on normal loads (prevents burning 10/min Search quota on page refreshes)
+      // Serve fresh cache on normal loads (prevents burning Search quota on page refreshes)
       if (!opts.silent && !opts.force && cached) {
         const ageMs = Date.now() - new Date(cached.cachedAt).getTime();
         if (ageMs < PROFILE_CACHE_TTL_MS) {
@@ -95,10 +106,10 @@ export function usePrTracker() {
           setPage(1);
           setUsername(target);
           activeUserRef.current = target;
-          isDemoRef.current = false;
-          setIsDemo(false);
+          setUnreadMap(loadUnreadMap(target));
           setEvents(loadEvents(target));
           setLastSyncedAt(cached.cachedAt);
+          lastPollAtRef.current = new Date(cached.cachedAt).getTime();
           setRecentUsers(saveRecentUser(target));
           setError(null);
           return;
@@ -116,35 +127,43 @@ export function usePrTracker() {
         const [profile, prRes, issuesRes] = await Promise.all([
           isSameUser && opts.silent ? Promise.resolve(null) : fetchGitHubUser(target, handleRateLimit),
           fetchUserPullRequests(target, 1, 100, handleRateLimit),
-          isSameUser && opts.silent
-            ? Promise.resolve(null)
-            : fetchUserIssues(target, 1, 100, handleRateLimit).catch(() => null),
+          fetchUserIssues(target, 1, 100, handleRateLimit).catch(() => null),
         ]);
 
+        // Diff PRs against saved snapshot, persist unread badges & advance baseline snapshot
         const prevSnap = loadSnapshots(target);
+        const persistedUnread = loadUnreadMap(target);
+        let nextUnread: Record<number, UnreadInfo> = persistedUnread;
+        let incomingEvents: PrUpdateEvent[] = [];
+
         if (prevSnap) {
           const diff = diffPullRequests(prevSnap, prRes.items);
-          if (Object.keys(diff.unreadMap).length > 0) {
-            setUnreadMap((prev) => (isSameUser ? { ...prev, ...diff.unreadMap } : diff.unreadMap));
-          } else if (!isSameUser) {
-            setUnreadMap({});
-          }
-
-          if (diff.events.length > 0) {
-            setEvents((prev) => {
-              const base = isSameUser ? prev : loadEvents(target);
-              const merged = [...diff.events, ...base].slice(0, 100);
-              saveEvents(target, merged);
-              return merged;
-            });
-          } else if (!isSameUser) {
-            setEvents(loadEvents(target));
-          }
-        } else {
-          // First time tracking this user — establish baseline snapshot
+          nextUnread = { ...persistedUnread, ...diff.unreadMap };
+          incomingEvents = [...incomingEvents, ...diff.events];
           saveSnapshots(target, prRes.items);
-          setUnreadMap({});
-          setEvents([]);
+          saveUnreadMap(target, nextUnread);
+        } else {
+          nextUnread = {};
+          saveSnapshots(target, prRes.items);
+          saveUnreadMap(target, {});
+        }
+        setUnreadMap(nextUnread);
+
+        // Diff Issues against saved issue snapshot when available
+        if (issuesRes !== null) {
+          const prevIssueSnap = loadIssueSnapshots(target);
+          if (prevIssueSnap) {
+            incomingEvents = [...incomingEvents, ...diffIssues(prevIssueSnap, issuesRes.items)];
+          }
+          saveIssueSnapshots(target, issuesRes.items);
+        }
+
+        if (incomingEvents.length > 0) {
+          const merged = dedupeEvents(incomingEvents, loadEvents(target));
+          saveEvents(target, merged);
+          setEvents(merged);
+        } else if (!isSameUser) {
+          setEvents(loadEvents(target));
         }
 
         if (profile) {
@@ -164,24 +183,26 @@ export function usePrTracker() {
             return saveWatchlist(next);
           });
         }
-        setPrs(prRes.items);
+
+        // Preserve loaded pagination during silent refreshes
+        setPrs((prev) => mergeById(prRes.items, prev, isSameUser && Boolean(opts.silent)));
         setTotalCount(prRes.totalCount);
         if (issuesRes !== null) {
-          setIssues(issuesRes.items);
+          setIssues((prev) => mergeById(issuesRes.items, prev, isSameUser && Boolean(opts.silent)));
           setIssuesTotalCount(issuesRes.totalCount);
-          setIssuesPage(1);
+          if (!(isSameUser && opts.silent)) setIssuesPage(1);
         } else if (!isSameUser) {
           setIssues([]);
           setIssuesTotalCount(0);
           setIssuesPage(1);
         }
-        setPage(1);
+        if (!(isSameUser && opts.silent)) setPage(1);
+
         setUsername(target);
         activeUserRef.current = target;
-        isDemoRef.current = false;
-        setIsDemo(false);
         const nowIso = new Date().toISOString();
         setLastSyncedAt(nowIso);
+        lastPollAtRef.current = Date.now();
         setRecentUsers(saveRecentUser(target));
         setError(null);
 
@@ -199,7 +220,6 @@ export function usePrTracker() {
         }
       } catch (err) {
         const apiErr = err instanceof Error ? err : new Error('Failed to fetch GitHub data');
-        // Fall back to cached data on rate limit so users still see the dashboard
         if (apiErr instanceof GitHubApiError && apiErr.isRateLimit && cached) {
           setUser(cached.user);
           setPrs(cached.prs);
@@ -208,8 +228,7 @@ export function usePrTracker() {
           setIssuesTotalCount(cached.issuesTotalCount);
           setUsername(target);
           activeUserRef.current = target;
-          isDemoRef.current = false;
-          setIsDemo(false);
+          setUnreadMap(loadUnreadMap(target));
           setEvents(loadEvents(target));
           setLastSyncedAt(cached.cachedAt);
         }
@@ -222,9 +241,12 @@ export function usePrTracker() {
     [handleRateLimit]
   );
 
+  const effectiveTotalCount = Math.min(totalCount, SEARCH_API_MAX_ITEMS);
+  const effectiveIssuesTotalCount = Math.min(issuesTotalCount, SEARCH_API_MAX_ITEMS);
+
   const loadMore = useCallback(async () => {
-    if (!activeUserRef.current || isDemoRef.current || loadingMore) return;
-    if (prs.length >= totalCount) return;
+    if (!activeUserRef.current || loadingMore) return;
+    if (prs.length >= effectiveTotalCount) return;
 
     setLoadingMore(true);
     try {
@@ -241,11 +263,11 @@ export function usePrTracker() {
     } finally {
       setLoadingMore(false);
     }
-  }, [handleRateLimit, loadingMore, page, prs.length, totalCount]);
+  }, [effectiveTotalCount, handleRateLimit, loadingMore, page, prs.length]);
 
   const loadMoreIssues = useCallback(async () => {
-    if (!activeUserRef.current || isDemoRef.current || loadingMoreIssues) return;
-    if (issues.length >= issuesTotalCount) return;
+    if (!activeUserRef.current || loadingMoreIssues) return;
+    if (issues.length >= effectiveIssuesTotalCount) return;
 
     setLoadingMoreIssues(true);
     try {
@@ -262,77 +284,12 @@ export function usePrTracker() {
     } finally {
       setLoadingMoreIssues(false);
     }
-  }, [handleRateLimit, issues.length, issuesPage, issuesTotalCount, loadingMoreIssues]);
-
-  const loadDemo = useCallback(() => {
-    setError(null);
-    setUser(DEMO_USER);
-    setPrs(DEMO_PRS);
-    setTotalCount(DEMO_PRS.length);
-    setIssues(DEMO_ISSUES);
-    setIssuesTotalCount(DEMO_ISSUES.length);
-    setIssuesPage(1);
-    setPage(1);
-    setUsername(DEMO_USER.login);
-    activeUserRef.current = DEMO_USER.login;
-    isDemoRef.current = true;
-    setIsDemo(true);
-    setUnreadMap(DEMO_UNREAD);
-    setEvents(DEMO_EVENTS);
-    setLastSyncedAt(new Date().toISOString());
-  }, []);
+  }, [effectiveIssuesTotalCount, handleRateLimit, issues.length, issuesPage, loadingMoreIssues]);
 
   const refresh = useCallback(() => {
     if (!activeUserRef.current) return;
-    if (isDemoRef.current) {
-      // Simulate a fresh comment arriving on an open PR in demo mode
-      setRefreshing(true);
-      setTimeout(() => {
-        setPrs((prev) => {
-          const updated = prev.map((p) =>
-            p.id === 1003
-              ? { ...p, comments: p.comments + 1, updated_at: new Date().toISOString(), status: 'open' as const, draft: false }
-              : p
-          );
-          return updated;
-        });
-        const target = prs.find((p) => p.id === 1003);
-        if (target) {
-          const now = new Date().toISOString();
-          setUnreadMap((prev) => ({
-            ...prev,
-            1003: {
-              commentDelta: (prev[1003]?.commentDelta ?? 0) + 1,
-              statusChanged: target.status === 'draft' ? true : prev[1003]?.statusChanged ?? false,
-              previousStatus: target.status === 'draft' ? 'draft' : prev[1003]?.previousStatus,
-              isNewPr: false,
-              updatedSinceSeen: true,
-              detectedAt: now,
-            },
-          }));
-          setEvents((prev) => [
-            {
-              id: `demo-sim-${Date.now()}`,
-              prId: target.id,
-              prNumber: target.number,
-              prTitle: target.title,
-              repoFullName: target.repoFullName,
-              prUrl: target.html_url,
-              kind: 'new_comments',
-              summary: target.status === 'draft' ? 'Marked ready for review & +1 comment' : '+1 new comment',
-              detectedAt: now,
-              commentDelta: 1,
-            },
-            ...prev,
-          ]);
-        }
-        setLastSyncedAt(new Date().toISOString());
-        setRefreshing(false);
-      }, 450);
-      return;
-    }
     void loadProfile(activeUserRef.current, { silent: true, force: true });
-  }, [loadProfile, prs]);
+  }, [loadProfile]);
 
   const markPrRead = useCallback(
     (prId: number) => {
@@ -340,22 +297,12 @@ export function usePrTracker() {
         if (!prev[prId]) return prev;
         const next = { ...prev };
         delete next[prId];
+        if (activeUserRef.current) saveUnreadMap(activeUserRef.current, next);
         return next;
       });
-      if (!isDemoRef.current && activeUserRef.current) {
+      if (activeUserRef.current) {
         const pr = prs.find((p) => p.id === prId);
-        if (pr) {
-          const snap = loadSnapshots(activeUserRef.current) ?? {};
-          snap[prId] = { updated_at: pr.updated_at, comments: pr.comments, status: pr.status };
-          try {
-            localStorage.setItem(
-              `pr-pulse:snapshot:${activeUserRef.current.toLowerCase()}`,
-              JSON.stringify(snap)
-            );
-          } catch {
-            // ignore
-          }
-        }
+        if (pr) saveSingleSnapshot(activeUserRef.current, pr);
       }
     },
     [prs]
@@ -363,14 +310,15 @@ export function usePrTracker() {
 
   const markAllRead = useCallback(() => {
     setUnreadMap({});
-    if (!isDemoRef.current && activeUserRef.current) {
+    if (activeUserRef.current) {
+      saveUnreadMap(activeUserRef.current, {});
       saveSnapshots(activeUserRef.current, prs);
     }
   }, [prs]);
 
   const clearEvents = useCallback(() => {
     setEvents([]);
-    if (!isDemoRef.current && activeUserRef.current) {
+    if (activeUserRef.current) {
       saveEvents(activeUserRef.current, []);
     }
   }, []);
@@ -381,7 +329,6 @@ export function usePrTracker() {
   );
 
   const toggleWatchlist = useCallback((profile: GitHubUser) => {
-    if (isDemoRef.current) return;
     setWatchlist((prev) => {
       const exists = prev.some((e) => e.login.toLowerCase() === profile.login.toLowerCase());
       const next = exists
@@ -405,9 +352,9 @@ export function usePrTracker() {
     );
   }, []);
 
-  // Auto-polling timer + countdown
+  // Auto-polling timer + countdown (pauses while tab is hidden)
   useEffect(() => {
-    if (!user || pollInterval === 0 || isDemo) {
+    if (!user || pollInterval === 0) {
       setNextPollInSec(0);
       return;
     }
@@ -416,6 +363,7 @@ export function usePrTracker() {
     setNextPollInSec(remaining);
 
     const tick = window.setInterval(() => {
+      if (document.hidden) return;
       remaining -= 1;
       if (remaining <= 0) {
         remaining = Math.floor(pollInterval / 1000);
@@ -424,24 +372,40 @@ export function usePrTracker() {
       setNextPollInSec(remaining);
     }, 1000);
 
-    return () => window.clearInterval(tick);
-  }, [user, pollInterval, isDemo, loadProfile, lastSyncedAt]);
+    const onVisibility = () => {
+      if (document.hidden || !activeUserRef.current) return;
+      if (Date.now() - lastPollAtRef.current >= pollInterval) {
+        remaining = Math.floor(pollInterval / 1000);
+        setNextPollInSec(remaining);
+        void loadProfile(activeUserRef.current, { silent: true, force: true });
+      }
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(tick);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user, pollInterval, loadProfile, lastSyncedAt]);
 
   return {
     username,
     user,
     prs,
     totalCount,
+    effectiveTotalCount,
+    isPrsCapped: totalCount > SEARCH_API_MAX_ITEMS,
     issues,
     issuesTotalCount,
-    hasMoreIssues: issues.length < issuesTotalCount,
+    effectiveIssuesTotalCount,
+    isIssuesCapped: issuesTotalCount > SEARCH_API_MAX_ITEMS,
+    hasMoreIssues: issues.length < effectiveIssuesTotalCount,
     loadingMoreIssues,
-    hasMore: prs.length < totalCount,
+    hasMore: prs.length < effectiveTotalCount,
     loading,
     refreshing,
     loadingMore,
     error,
-    isDemo,
     unreadMap,
     unreadCount: Object.keys(unreadMap).length,
     events,
@@ -460,7 +424,6 @@ export function usePrTracker() {
     loadProfile,
     loadMore,
     loadMoreIssues,
-    loadDemo,
     refresh,
     markPrRead,
     markAllRead,

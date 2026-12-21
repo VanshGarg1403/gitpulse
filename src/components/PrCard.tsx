@@ -145,7 +145,7 @@ export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: Pr
           <a
             href={pr.html_url}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             aria-label={`Open PR #${pr.number} on GitHub`}
             title="Open on GitHub"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted transition-colors duration-150 hover:bg-surface-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"

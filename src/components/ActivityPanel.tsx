@@ -1,4 +1,4 @@
-import { Bell, CheckCheck, GitPullRequest, MessageSquare, Sparkles, Trash2, X } from 'lucide-react';
+import { Bell, CheckCheck, CircleDot, GitPullRequest, MessageSquare, Sparkles, Trash2, X } from 'lucide-react';
 import type { PrUpdateEvent } from '../types/github';
 import { timeAgo } from '../utils/format';
 
@@ -8,6 +8,7 @@ interface ActivityPanelProps {
   unreadCount: number;
   onClose: () => void;
   onOpenPr: (prId: number) => void;
+  onOpenIssue?: (issueId: number) => void;
   onMarkAllRead: () => void;
   onClearEvents: () => void;
 }
@@ -18,6 +19,7 @@ export function ActivityPanel({
   unreadCount,
   onClose,
   onOpenPr,
+  onOpenIssue,
   onMarkAllRead,
   onClearEvents,
 }: ActivityPanelProps) {
@@ -93,7 +95,11 @@ export function ActivityPanel({
                 key={evt.id}
                 type="button"
                 onClick={() => {
-                  onOpenPr(evt.prId);
+                  if (evt.itemType === 'issue') {
+                    onOpenIssue?.(evt.prId);
+                  } else {
+                    onOpenPr(evt.prId);
+                  }
                   onClose();
                 }}
                 className="w-full rounded-xl border border-border bg-canvas/50 p-3 text-left hover:border-accent/50 hover:bg-accent/[0.04] transition-colors"
@@ -101,10 +107,13 @@ export function ActivityPanel({
                 <div className="flex items-start gap-2.5">
                   <div className="mt-0.5 shrink-0">
                     {evt.kind === 'new_comments' && (
-                      <MessageSquare className="h-4 w-4 text-amber-500 dark:text-amber-400" />
+                      <MessageSquare className="h-4 w-4 text-issue" />
                     )}
                     {evt.kind === 'status_changed' && (
                       <GitPullRequest className="h-4 w-4 text-pr-merged" />
+                    )}
+                    {evt.kind === 'new_issue' && (
+                      <CircleDot className="h-4 w-4 text-issue" />
                     )}
                     {(evt.kind === 'new_pr' || evt.kind === 'updated') && (
                       <Sparkles className="h-4 w-4 text-accent" />

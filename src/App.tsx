@@ -94,13 +94,13 @@ export default function App() {
 
   // Keep URL synced with active profile & tab for shareable links
   useEffect(() => {
-    if (!tracker.user || tracker.isDemo) return;
+    if (!tracker.user) return;
     const params = new URLSearchParams(window.location.search);
     params.set('user', tracker.user.login);
     params.set('tab', activeSection);
     const nextUrl = `${window.location.pathname}?${params.toString()}`;
     window.history.replaceState(null, '', nextUrl);
-  }, [tracker.user, tracker.isDemo, activeSection]);
+  }, [tracker.user, activeSection]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -121,6 +121,11 @@ export default function App() {
   const handleOpenPrById = (prId: number) => {
     const found = tracker.prs.find((p) => p.id === prId);
     if (found) handleSelectPr(found);
+  };
+
+  const handleOpenIssueById = (issueId: number) => {
+    const found = tracker.issues.find((i) => i.id === issueId);
+    if (found) setSelectedIssue(found);
   };
 
   const stats = useMemo(() => {
@@ -231,6 +236,7 @@ export default function App() {
   }, [filteredPrs, tracker.unreadMap]);
 
   const rateLimitWarning = tracker.error instanceof GitHubApiError && tracker.error.isRateLimit;
+  const authError = tracker.error instanceof GitHubApiError && tracker.error.isAuthError;
 
   return (
     <div className="app-canvas min-h-screen bg-canvas text-fg">
@@ -346,7 +352,6 @@ export default function App() {
             </span>
             {tracker.watchlist.map((entry) => {
               const isActive =
-                !tracker.isDemo &&
                 tracker.user?.login.toLowerCase() === entry.login.toLowerCase();
               return (
                 <div
@@ -406,14 +411,14 @@ export default function App() {
                 </p>
               )}
             </div>
-            {rateLimitWarning && (
+            {(rateLimitWarning || authError) && (
               <button
                 type="button"
                 onClick={() => setTokenModalOpen(true)}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:border-accent/60 hover:bg-surface-elevated"
               >
                 <KeyRound className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-                {ghToken ? 'Update Token' : 'Add GitHub Token'}
+                {authError ? 'Update / Remove Token' : ghToken ? 'Update Token' : 'Add GitHub Token'}
               </button>
             )}
           </div>
@@ -457,8 +462,8 @@ export default function App() {
 
                   <p className="animate-fade-up stagger-2 mt-4 max-w-xl text-sm leading-relaxed text-fg-muted sm:text-base">
                     Track every pull request, repository, status update, new comment, and issue
-                    raised for any public GitHub profile. Zero tokens, zero setup, instant
-                    watchlist.
+                    raised for any public GitHub profile. Works out of the box (60 req/hr), or add
+                    an optional token for 5,000 req/hr.
                   </p>
 
                   <form
@@ -661,18 +666,13 @@ export default function App() {
                     <a
                       href={tracker.user.html_url}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       translate="no"
                       className="inline-flex items-center gap-1 font-mono text-xs text-fg-muted hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       @{tracker.user.login}
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
                     </a>
-                    {tracker.isDemo && (
-                      <span className="rounded-full bg-issue/15 px-2 py-0.5 text-[10px] font-semibold text-issue">
-                        DEMO
-                      </span>
-                    )}
                   </div>
                   {tracker.user.bio && (
                     <p className="mt-0.5 max-w-xl truncate text-xs text-fg-muted">
@@ -687,8 +687,25 @@ export default function App() {
                     </span>
                     {tracker.lastSyncedAt && <span>Synced {timeAgo(tracker.lastSyncedAt)}</span>}
                     {tracker.coreRate && (
-                      <span title="GitHub unauthenticated REST API quota">
-                        API {tracker.coreRate.remaining}/{tracker.coreRate.limit}
+                      <span
+                        title={
+                          ghToken
+                            ? 'Authenticated GitHub Core REST API quota (resets hourly)'
+                            : 'Unauthenticated GitHub Core REST API quota (resets hourly)'
+                        }
+                      >
+                        Core {tracker.coreRate.remaining}/{tracker.coreRate.limit}
+                      </span>
+                    )}
+                    {tracker.searchRate && (
+                      <span
+                        title={
+                          ghToken
+                            ? 'Authenticated GitHub Search API quota (resets every minute)'
+                            : 'Unauthenticated GitHub Search API quota (resets every minute)'
+                        }
+                      >
+                        Search {tracker.searchRate.remaining}/{tracker.searchRate.limit}
                       </span>
                     )}
                   </div>
@@ -773,7 +790,7 @@ export default function App() {
               merged={stats.merged}
               closed={stats.closed}
               draft={stats.draft}
-              repos={stats.repos}
+              repos={activeSection === 'issues' ? issueRepoList.length : stats.repos}
               unread={tracker.unreadCount}
               issuesTotal={tracker.issuesTotalCount}
               activeSection={activeSection}
@@ -789,6 +806,7 @@ export default function App() {
                 setActiveSection('issues');
                 setViewMode('list');
                 setRepoFilter('all');
+                if (sortBy === 'unread') setSortBy('updated');
               }}
               onSelectRepos={() => {
                 setViewMode((prev) => (prev === 'repos' ? 'list' : 'repos'));
@@ -825,6 +843,7 @@ export default function App() {
                   onClick={() => {
                     setActiveSection('issues');
                     setRepoFilter('all');
+                    if (sortBy === 'unread') setSortBy('updated');
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition-colors duration-150 ${
                     activeSection === 'issues'
@@ -959,7 +978,7 @@ export default function App() {
                               <a
                                 href={`https://github.com/${repo}`}
                                 target="_blank"
-                                rel="noreferrer"
+                                rel="noopener noreferrer"
                                 className="font-mono text-sm font-semibold text-fg hover:text-accent"
                               >
                                 {repo}
@@ -992,17 +1011,24 @@ export default function App() {
                   </div>
                 )}
 
-                {tracker.hasMore && (
-                  <div className="flex justify-center pt-2">
-                    <button
-                      type="button"
-                      onClick={() => void tracker.loadMore()}
-                      disabled={tracker.loadingMore}
-                      className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-xs font-medium text-fg hover:bg-surface-elevated disabled:opacity-50"
-                    >
-                      {tracker.loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      Load more PRs ({tracker.prs.length} / {tracker.totalCount})
-                    </button>
+                {(tracker.hasMore || tracker.isPrsCapped) && (
+                  <div className="flex flex-col items-center gap-1.5 pt-2">
+                    {tracker.hasMore && (
+                      <button
+                        type="button"
+                        onClick={() => void tracker.loadMore()}
+                        disabled={tracker.loadingMore}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-xs font-medium text-fg hover:bg-surface-elevated disabled:opacity-50"
+                      >
+                        {tracker.loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        Load more PRs ({tracker.prs.length} / {tracker.effectiveTotalCount})
+                      </button>
+                    )}
+                    {tracker.isPrsCapped && tracker.prs.length >= tracker.effectiveTotalCount && (
+                      <p className="text-[11px] text-fg-subtle">
+                        Showing the latest 1,000 of {tracker.totalCount.toLocaleString()} PRs (GitHub Search API limit).
+                      </p>
+                    )}
                   </div>
                 )}
               </>
@@ -1034,7 +1060,7 @@ export default function App() {
                             <a
                               href={`https://github.com/${repo}`}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="font-mono text-sm font-semibold text-fg hover:text-accent"
                             >
                               {repo}
@@ -1059,17 +1085,24 @@ export default function App() {
                   </div>
                 )}
 
-                {tracker.hasMoreIssues && (
-                  <div className="flex justify-center pt-2">
-                    <button
-                      type="button"
-                      onClick={() => void tracker.loadMoreIssues()}
-                      disabled={tracker.loadingMoreIssues}
-                      className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-xs font-medium text-fg hover:bg-surface-elevated disabled:opacity-50"
-                    >
-                      {tracker.loadingMoreIssues && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      Load more issues ({tracker.issues.length} / {tracker.issuesTotalCount})
-                    </button>
+                {(tracker.hasMoreIssues || tracker.isIssuesCapped) && (
+                  <div className="flex flex-col items-center gap-1.5 pt-2">
+                    {tracker.hasMoreIssues && (
+                      <button
+                        type="button"
+                        onClick={() => void tracker.loadMoreIssues()}
+                        disabled={tracker.loadingMoreIssues}
+                        className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-xs font-medium text-fg hover:bg-surface-elevated disabled:opacity-50"
+                      >
+                        {tracker.loadingMoreIssues && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        Load more issues ({tracker.issues.length} / {tracker.effectiveIssuesTotalCount})
+                      </button>
+                    )}
+                    {tracker.isIssuesCapped && tracker.issues.length >= tracker.effectiveIssuesTotalCount && (
+                      <p className="text-[11px] text-fg-subtle">
+                        Showing the latest 1,000 of {tracker.issuesTotalCount.toLocaleString()} issues (GitHub Search API limit).
+                      </p>
+                    )}
                   </div>
                 )}
               </>
@@ -1081,14 +1114,12 @@ export default function App() {
 
       <PrDetailDrawer
         pr={selectedPr}
-        isDemo={tracker.isDemo}
         onClose={() => setSelectedPr(null)}
         onRateLimit={tracker.handleRateLimit}
       />
 
       <IssueDetailDrawer
         issue={selectedIssue}
-        isDemo={tracker.isDemo}
         onClose={() => setSelectedIssue(null)}
         onRateLimit={tracker.handleRateLimit}
       />
@@ -1099,6 +1130,7 @@ export default function App() {
         unreadCount={tracker.unreadCount}
         onClose={() => setActivityOpen(false)}
         onOpenPr={handleOpenPrById}
+        onOpenIssue={handleOpenIssueById}
         onMarkAllRead={tracker.markAllRead}
         onClearEvents={tracker.clearEvents}
       />

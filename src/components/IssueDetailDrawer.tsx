@@ -9,19 +9,18 @@ import {
 import { useEffect, useState } from 'react';
 import { fetchIssueComments } from '../services/github';
 import type { IssueSummary, RateLimitInfo, TimelineItem } from '../types/github';
-import { getDemoIssueComments } from '../utils/demoData';
 import { formatDateTime, getContrastText, timeAgo } from '../utils/format';
+import { MarkdownBody } from './MarkdownBody';
 
 interface IssueDetailDrawerProps {
   issue: IssueSummary | null;
-  isDemo: boolean;
   onClose: () => void;
   onRateLimit: (info: RateLimitInfo) => void;
 }
 
 const issueCommentsCache = new Map<number, { updatedAt: string; items: TimelineItem[] }>();
 
-export function IssueDetailDrawer({ issue, isDemo, onClose, onRateLimit }: IssueDetailDrawerProps) {
+export function IssueDetailDrawer({ issue, onClose, onRateLimit }: IssueDetailDrawerProps) {
   const [comments, setComments] = useState<TimelineItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,13 +36,6 @@ export function IssueDetailDrawer({ issue, isDemo, onClose, onRateLimit }: Issue
 
   useEffect(() => {
     if (!issue) return;
-
-    if (isDemo) {
-      setComments(getDemoIssueComments(issue));
-      setError(null);
-      setLoading(false);
-      return;
-    }
 
     const cached = issueCommentsCache.get(issue.id);
     if (cached && cached.updatedAt === issue.updated_at) {
@@ -75,7 +67,7 @@ export function IssueDetailDrawer({ issue, isDemo, onClose, onRateLimit }: Issue
     return () => {
       cancelled = true;
     };
-  }, [issue, isDemo, onRateLimit]);
+  }, [issue, onRateLimit]);
 
   if (!issue) return null;
 
@@ -118,7 +110,7 @@ export function IssueDetailDrawer({ issue, isDemo, onClose, onRateLimit }: Issue
             <a
               href={issue.html_url}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-fg transition-colors hover:bg-surface-elevated"
             >
               GitHub
@@ -166,9 +158,9 @@ export function IssueDetailDrawer({ issue, isDemo, onClose, onRateLimit }: Issue
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-fg-subtle">
               Description
             </h3>
-            <div className="rounded-xl border border-border bg-canvas/40 p-4 text-sm leading-relaxed text-fg whitespace-pre-wrap break-words">
+            <div className="rounded-xl border border-border bg-canvas/40 p-4 text-sm text-fg">
               {issue.body?.trim() ? (
-                issue.body
+                <MarkdownBody text={issue.body} />
               ) : (
                 <span className="italic text-fg-subtle">No description provided.</span>
               )}
@@ -220,16 +212,14 @@ export function IssueDetailDrawer({ issue, isDemo, onClose, onRateLimit }: Issue
                       <a
                         href={item.html_url}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="shrink-0 text-[11px] text-fg-subtle hover:text-accent"
                         title={formatDateTime(item.created_at)}
                       >
                         {timeAgo(item.created_at)}
                       </a>
                     </div>
-                    <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-fg">
-                      {item.body}
-                    </p>
+                    <MarkdownBody text={item.body} className="mt-2 text-xs text-fg" />
                   </div>
                 ))}
               </div>

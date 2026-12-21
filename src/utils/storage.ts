@@ -1,5 +1,6 @@
 import type {
   GitHubUser,
+  IssueSnapshot,
   IssueSummary,
   PrSnapshot,
   PrUpdateEvent,
@@ -8,15 +9,46 @@ import type {
   WatchlistEntry,
 } from '../types/github';
 
-const RECENT_KEY = 'pr-pulse:recent-users';
-const WATCHLIST_KEY = 'pr-pulse:watchlist';
-const SNAPSHOT_PREFIX = 'pr-pulse:snapshot:';
-const EVENTS_PREFIX = 'pr-pulse:events:';
-const CACHE_PREFIX = 'pr-pulse:cache:';
-const THEME_KEY = 'pr-pulse:theme';
-const TOKEN_KEY = 'pr-pulse:github-token';
+const LEGACY_PREFIX = 'pr-pulse:';
+const PREFIX = 'gitpulse:';
+
+const RECENT_KEY = `${PREFIX}recent-users`;
+const WATCHLIST_KEY = `${PREFIX}watchlist`;
+const SNAPSHOT_PREFIX = `${PREFIX}snapshot:`;
+const ISSUE_SNAPSHOT_PREFIX = `${PREFIX}issue-snapshot:`;
+const UNREAD_PREFIX = `${PREFIX}unread:`;
+const EVENTS_PREFIX = `${PREFIX}events:`;
+const CACHE_PREFIX = `${PREFIX}cache:`;
+const THEME_KEY = `${PREFIX}theme`;
+const TOKEN_KEY = `${PREFIX}github-token`;
+
+let migrated = false;
+
+/** One-time lossless migration from legacy `pr-pulse:*` keys to `gitpulse:*`. */
+function migrateLegacyStorageKeys(): void {
+  if (migrated || typeof localStorage === 'undefined') return;
+  migrated = true;
+  try {
+    const keysToMigrate: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(LEGACY_PREFIX)) keysToMigrate.push(k);
+    }
+    for (const oldKey of keysToMigrate) {
+      const newKey = PREFIX + oldKey.slice(LEGACY_PREFIX.length);
+      if (localStorage.getItem(newKey) === null) {
+        const val = localStorage.getItem(oldKey);
+        if (val !== null) localStorage.setItem(newKey, val);
+      }
+      localStorage.removeItem(oldKey);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function loadToken(): string {
+  migrateLegacyStorageKeys();
   try {
     return localStorage.getItem(TOKEN_KEY)?.trim() ?? '';
   } catch {
@@ -25,6 +57,7 @@ export function loadToken(): string {
 }
 
 export function saveToken(token: string): void {
+  migrateLegacyStorageKeys();
   const clean = token.trim();
   try {
     if (clean) localStorage.setItem(TOKEN_KEY, clean);
@@ -44,15 +77,32 @@ export interface CachedProfileData {
 }
 
 export function loadCachedProfile(username: string): CachedProfileData | null {
+  migrateLegacyStorageKeys();
   try {
     const raw = localStorage.getItem(CACHE_PREFIX + username.toLowerCase());
-    return raw ? (JSON.parse(raw) as CachedProfileData) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedProfileData>;
+    if (!parsed || !parsed.user || !Array.isArray(parsed.prs) || !parsed.cachedAt) return null;
+    return {
+      user: parsed.user,
+      prs: parsed.prs,
+      totalCount: typeof parsed.totalCount === 'number' ? parsed.totalCount : parsed.prs.length,
+      issues: Array.isArray(parsed.issues) ? parsed.issues : [],
+      issuesTotalCount:
+        typeof parsed.issuesTotalCount === 'number'
+          ? parsed.issuesTotalCount
+          : Array.isArray(parsed.issues)
+            ? parsed.issues.length
+            : 0,
+      cachedAt: parsed.cachedAt,
+    };
   } catch {
     return null;
   }
 }
 
 export function saveCachedProfile(username: string, data: CachedProfileData): void {
+  migrateLegacyStorageKeys();
   try {
     localStorage.setItem(CACHE_PREFIX + username.toLowerCase(), JSON.stringify(data));
   } catch {
@@ -61,15 +111,19 @@ export function saveCachedProfile(username: string, data: CachedProfileData): vo
 }
 
 export function loadWatchlist(): WatchlistEntry[] {
+  migrateLegacyStorageKeys();
   try {
     const raw = localStorage.getItem(WATCHLIST_KEY);
-    return raw ? (JSON.parse(raw) as WatchlistEntry[]) : [];
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as WatchlistEntry[]) : [];
   } catch {
     return [];
   }
 }
 
 export function saveWatchlist(entries: WatchlistEntry[]): WatchlistEntry[] {
+  migrateLegacyStorageKeys();
   try {
     localStorage.setItem(WATCHLIST_KEY, JSON.stringify(entries));
   } catch {
@@ -79,15 +133,19 @@ export function saveWatchlist(entries: WatchlistEntry[]): WatchlistEntry[] {
 }
 
 export function loadRecentUsers(): string[] {
+  migrateLegacyStorageKeys();
   try {
     const raw = localStorage.getItem(RECENT_KEY);
-    return raw ? (JSON.parse(raw) as string[]) : [];
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
   } catch {
     return [];
   }
 }
 
 export function saveRecentUser(username: string): string[] {
+  migrateLegacyStorageKeys();
   const clean = username.trim();
   if (!clean) return loadRecentUsers();
   const next = [clean, ...loadRecentUsers().filter((u) => u.toLowerCase() !== clean.toLowerCase())].slice(0, 6);
@@ -100,16 +158,21 @@ export function saveRecentUser(username: string): string[] {
 }
 
 export function loadSnapshots(username: string): Record<number, PrSnapshot> | null {
+  migrateLegacyStorageKeys();
   try {
     const raw = localStorage.getItem(SNAPSHOT_PREFIX + username.toLowerCase());
-    return raw ? (JSON.parse(raw) as Record<number, PrSnapshot>) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<number, PrSnapshot>) : null;
   } catch {
     return null;
   }
 }
 
 export function saveSnapshots(username: string, prs: PullRequestSummary[]): void {
-  const map: Record<number, PrSnapshot> = {};
+  migrateLegacyStorageKeys();
+  const existing = loadSnapshots(username) ?? {};
+  const map: Record<number, PrSnapshot> = { ...existing };
   for (const pr of prs) {
     map[pr.id] = {
       updated_at: pr.updated_at,
@@ -124,16 +187,86 @@ export function saveSnapshots(username: string, prs: PullRequestSummary[]): void
   }
 }
 
+export function saveSingleSnapshot(username: string, pr: PullRequestSummary): void {
+  migrateLegacyStorageKeys();
+  const snap = loadSnapshots(username) ?? {};
+  snap[pr.id] = { updated_at: pr.updated_at, comments: pr.comments, status: pr.status };
+  try {
+    localStorage.setItem(SNAPSHOT_PREFIX + username.toLowerCase(), JSON.stringify(snap));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadIssueSnapshots(username: string): Record<number, IssueSnapshot> | null {
+  migrateLegacyStorageKeys();
+  try {
+    const raw = localStorage.getItem(ISSUE_SNAPSHOT_PREFIX + username.toLowerCase());
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<number, IssueSnapshot>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveIssueSnapshots(username: string, issues: IssueSummary[]): void {
+  migrateLegacyStorageKeys();
+  const existing = loadIssueSnapshots(username) ?? {};
+  const map: Record<number, IssueSnapshot> = { ...existing };
+  for (const issue of issues) {
+    map[issue.id] = {
+      updated_at: issue.updated_at,
+      comments: issue.comments,
+      state: issue.state,
+    };
+  }
+  try {
+    localStorage.setItem(ISSUE_SNAPSHOT_PREFIX + username.toLowerCase(), JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+export function loadUnreadMap(username: string): Record<number, UnreadInfo> {
+  migrateLegacyStorageKeys();
+  try {
+    const raw = localStorage.getItem(UNREAD_PREFIX + username.toLowerCase());
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<number, UnreadInfo>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveUnreadMap(username: string, map: Record<number, UnreadInfo>): void {
+  migrateLegacyStorageKeys();
+  try {
+    if (Object.keys(map).length === 0) {
+      localStorage.removeItem(UNREAD_PREFIX + username.toLowerCase());
+    } else {
+      localStorage.setItem(UNREAD_PREFIX + username.toLowerCase(), JSON.stringify(map));
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export function loadEvents(username: string): PrUpdateEvent[] {
+  migrateLegacyStorageKeys();
   try {
     const raw = localStorage.getItem(EVENTS_PREFIX + username.toLowerCase());
-    return raw ? (JSON.parse(raw) as PrUpdateEvent[]) : [];
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as PrUpdateEvent[]) : [];
   } catch {
     return [];
   }
 }
 
 export function saveEvents(username: string, events: PrUpdateEvent[]): void {
+  migrateLegacyStorageKeys();
   try {
     localStorage.setItem(EVENTS_PREFIX + username.toLowerCase(), JSON.stringify(events.slice(0, 100)));
   } catch {
@@ -142,6 +275,7 @@ export function saveEvents(username: string, events: PrUpdateEvent[]): void {
 }
 
 export function loadTheme(): 'dark' | 'light' {
+  migrateLegacyStorageKeys();
   try {
     const raw = localStorage.getItem(THEME_KEY);
     return raw === 'light' ? 'light' : 'dark';
@@ -151,11 +285,41 @@ export function loadTheme(): 'dark' | 'light' {
 }
 
 export function saveTheme(theme: 'dark' | 'light'): void {
+  migrateLegacyStorageKeys();
   try {
     localStorage.setItem(THEME_KEY, theme);
   } catch {
     // ignore
   }
+}
+
+/** Deduplicate events by deterministic id, preserving newest order. */
+export function dedupeEvents(incoming: PrUpdateEvent[], existing: PrUpdateEvent[]): PrUpdateEvent[] {
+  const seen = new Set<string>();
+  const merged: PrUpdateEvent[] = [];
+  for (const evt of [...incoming, ...existing]) {
+    if (seen.has(evt.id)) continue;
+    seen.add(evt.id);
+    merged.push(evt);
+  }
+  return merged.slice(0, 100);
+}
+
+/** Merge freshly fetched page-1 items with previously loaded pages without wiping pagination. */
+export function mergeById<T extends { id: number; updated_at: string }>(
+  freshPage: T[],
+  existing: T[],
+  preservePagination: boolean
+): T[] {
+  if (!preservePagination || existing.length <= freshPage.length) {
+    return freshPage;
+  }
+  const byId = new Map<number, T>();
+  for (const item of existing) byId.set(item.id, item);
+  for (const item of freshPage) byId.set(item.id, item);
+  return Array.from(byId.values()).sort(
+    (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+  );
 }
 
 export function diffPullRequests(
@@ -177,7 +341,8 @@ export function diffPullRequests(
         detectedAt: now,
       };
       events.push({
-        id: `evt-${pr.id}-new-${Date.now()}`,
+        id: `evt-pr-${pr.id}-new-${pr.created_at}`,
+        itemType: 'pr',
         prId: pr.id,
         prNumber: pr.number,
         prTitle: pr.title,
@@ -210,7 +375,8 @@ export function diffPullRequests(
 
     if (statusChanged) {
       events.push({
-        id: `evt-${pr.id}-status-${Date.now()}`,
+        id: `evt-pr-${pr.id}-status-${pr.updated_at}-${pr.status}`,
+        itemType: 'pr',
         prId: pr.id,
         prNumber: pr.number,
         prTitle: pr.title,
@@ -226,7 +392,8 @@ export function diffPullRequests(
 
     if (commentDelta > 0) {
       events.push({
-        id: `evt-${pr.id}-comments-${Date.now()}`,
+        id: `evt-pr-${pr.id}-comments-${pr.updated_at}-${pr.comments}`,
+        itemType: 'pr',
         prId: pr.id,
         prNumber: pr.number,
         prTitle: pr.title,
@@ -241,7 +408,8 @@ export function diffPullRequests(
 
     if (!statusChanged && commentDelta === 0) {
       events.push({
-        id: `evt-${pr.id}-upd-${Date.now()}`,
+        id: `evt-pr-${pr.id}-upd-${pr.updated_at}`,
+        itemType: 'pr',
         prId: pr.id,
         prNumber: pr.number,
         prTitle: pr.title,
@@ -255,4 +423,68 @@ export function diffPullRequests(
   }
 
   return { unreadMap, events };
+}
+
+export function diffIssues(
+  prev: Record<number, IssueSnapshot>,
+  current: IssueSummary[]
+): PrUpdateEvent[] {
+  const events: PrUpdateEvent[] = [];
+
+  for (const issue of current) {
+    const old = prev[issue.id];
+    if (!old) {
+      events.push({
+        id: `evt-issue-${issue.id}-new-${issue.created_at}`,
+        itemType: 'issue',
+        prId: issue.id,
+        prNumber: issue.number,
+        prTitle: issue.title,
+        repoFullName: issue.repoFullName,
+        prUrl: issue.html_url,
+        kind: 'new_issue',
+        summary: 'New issue raised',
+        detectedAt: issue.created_at,
+      });
+      continue;
+    }
+
+    const commentDelta = Math.max(0, issue.comments - old.comments);
+    const stateChanged = issue.state !== old.state;
+
+    if (stateChanged) {
+      events.push({
+        id: `evt-issue-${issue.id}-state-${issue.updated_at}-${issue.state}`,
+        itemType: 'issue',
+        prId: issue.id,
+        prNumber: issue.number,
+        prTitle: issue.title,
+        repoFullName: issue.repoFullName,
+        prUrl: issue.html_url,
+        kind: 'status_changed',
+        summary: `Issue ${old.state} → ${issue.state}`,
+        detectedAt: issue.updated_at,
+        fromStatus: old.state,
+        toStatus: issue.state,
+      });
+    }
+
+    if (commentDelta > 0) {
+      events.push({
+        id: `evt-issue-${issue.id}-comments-${issue.updated_at}-${issue.comments}`,
+        itemType: 'issue',
+        prId: issue.id,
+        prNumber: issue.number,
+        prTitle: issue.title,
+        repoFullName: issue.repoFullName,
+        prUrl: issue.html_url,
+        kind: 'new_comments',
+        summary: `+${commentDelta} new comment${commentDelta === 1 ? '' : 's'} on issue`,
+        detectedAt: issue.updated_at,
+        commentDelta,
+      });
+    }
+  }
+
+  return events;
 }

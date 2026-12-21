@@ -9,9 +9,12 @@ import type {
   TimelineItem,
 } from '../types/github';
 
-import { loadToken } from '../utils/storage';
+import { loadToken } from '../utils/storage.ts';
 
 const API_BASE = 'https://api.github.com';
+
+/** GitHub Search API hard-caps results at 1,000 items (10 pages × 100). */
+export const SEARCH_API_MAX_ITEMS = 1000;
 
 let authToken: string = loadToken();
 
@@ -23,13 +26,21 @@ export class GitHubApiError extends Error {
   status: number;
   resetAt?: number;
   isRateLimit: boolean;
+  isAuthError: boolean;
 
-  constructor(message: string, status: number, resetAt?: number, isRateLimit = false) {
+  constructor(
+    message: string,
+    status: number,
+    resetAt?: number,
+    isRateLimit = false,
+    isAuthError = false
+  ) {
     super(message);
     this.name = 'GitHubApiError';
     this.status = status;
     this.resetAt = resetAt;
     this.isRateLimit = isRateLimit;
+    this.isAuthError = isAuthError;
   }
 }
 
@@ -66,6 +77,16 @@ async function ghFetch<T>(
   if (rate && onRateLimit) onRateLimit(rate);
 
   if (!res.ok) {
+    if (res.status === 401) {
+      throw new GitHubApiError(
+        'Your GitHub token is invalid or expired. Update or remove it in Token Settings.',
+        401,
+        undefined,
+        false,
+        true
+      );
+    }
+
     const isRateLimit =
       (res.status === 403 || res.status === 429) &&
       (rate?.remaining === 0 || res.headers.get('Retry-After') !== null);
@@ -78,8 +99,10 @@ async function ghFetch<T>(
       const resetAt = rate?.reset;
       throw new GitHubApiError(
         authToken
-          ? 'GitHub API rate limit reached for your token. Please wait for it to reset.'
-          : 'GitHub public API rate limit reached (60/hr). Add a free GitHub token for 5,000 req/hr or wait for reset.',
+          ? `GitHub ${bucket === 'search' ? 'Search' : 'API'} rate limit reached for your token. Please wait for it to reset.`
+          : bucket === 'search'
+            ? 'GitHub public Search API limit reached (10/min). Wait a minute or add a free token (30/min).'
+            : 'GitHub public API rate limit reached (60/hr). Add a free GitHub token for 5,000 req/hr or wait for reset.',
         res.status,
         resetAt,
         true
@@ -99,13 +122,13 @@ async function ghFetch<T>(
   return (await res.json()) as T;
 }
 
-interface RawSearchItem {
+export interface RawSearchItem {
   id: number;
   number: number;
   title: string;
   body: string | null;
   html_url: string;
-  repository_url: string;
+  repository_url?: string;
   state: 'open' | 'closed';
   draft?: boolean;
   pull_request?: {
@@ -114,13 +137,13 @@ interface RawSearchItem {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
-  comments: number;
-  labels: PrLabel[];
+  comments?: number;
+  labels?: PrLabel[];
   user: {
     login: string;
     avatar_url: string;
     html_url: string;
-  };
+  } | null;
 }
 
 interface RawSearchResponse {
@@ -128,19 +151,23 @@ interface RawSearchResponse {
   items: RawSearchItem[];
 }
 
-function deriveStatus(item: RawSearchItem): PrStatus {
+export function deriveStatus(item: Pick<RawSearchItem, 'state' | 'draft' | 'pull_request'>): PrStatus {
   if (item.pull_request?.merged_at) return 'merged';
   if (item.state === 'closed') return 'closed';
   if (item.draft) return 'draft';
   return 'open';
 }
 
-function parseRepoFullName(repositoryUrl: string): {
+export function parseRepoFullName(repositoryUrl?: string): {
   repoFullName: string;
   repoOwner: string;
   repoName: string;
 } {
-  const parts = repositoryUrl.split('/repos/')[1]?.split('/') ?? ['unknown', 'unknown'];
+  if (!repositoryUrl || typeof repositoryUrl !== 'string') {
+    return { repoFullName: 'unknown/unknown', repoOwner: 'unknown', repoName: 'unknown' };
+  }
+  const afterRepos = repositoryUrl.split('/repos/')[1];
+  const parts = afterRepos ? afterRepos.split('/').filter(Boolean) : [];
   const repoOwner = parts[0] ?? 'unknown';
   const repoName = parts[1] ?? 'unknown';
   return {
@@ -150,15 +177,26 @@ function parseRepoFullName(repositoryUrl: string): {
   };
 }
 
+export function encodeRepoPath(repoFullName: string): string {
+  const [owner = '', repo = ''] = repoFullName.split('/');
+  return `${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+}
+
+const FALLBACK_AUTHOR = {
+  login: 'ghost',
+  avatar_url: 'https://avatars.githubusercontent.com/u/10137?v=4',
+  html_url: 'https://github.com/ghost',
+};
+
 function mapSearchItem(item: RawSearchItem): PullRequestSummary {
   const { repoFullName, repoOwner, repoName } = parseRepoFullName(item.repository_url);
   return {
     id: item.id,
     number: item.number,
     title: item.title,
-    body: item.body,
+    body: item.body ?? null,
     html_url: item.html_url,
-    repository_url: item.repository_url,
+    repository_url: item.repository_url ?? '',
     repoFullName,
     repoOwner,
     repoName,
@@ -168,10 +206,10 @@ function mapSearchItem(item: RawSearchItem): PullRequestSummary {
     status: deriveStatus(item),
     created_at: item.created_at,
     updated_at: item.updated_at,
-    closed_at: item.closed_at,
-    comments: item.comments,
-    labels: item.labels ?? [],
-    user: item.user,
+    closed_at: item.closed_at ?? null,
+    comments: typeof item.comments === 'number' ? item.comments : 0,
+    labels: Array.isArray(item.labels) ? item.labels : [],
+    user: item.user ?? FALLBACK_AUTHOR,
   };
 }
 
@@ -188,15 +226,20 @@ export async function fetchUserPullRequests(
   perPage = 100,
   onRateLimit?: (info: RateLimitInfo) => void
 ): Promise<{ items: PullRequestSummary[]; totalCount: number }> {
+  const maxPage = Math.ceil(SEARCH_API_MAX_ITEMS / perPage);
+  if (page > maxPage) {
+    return { items: [], totalCount: SEARCH_API_MAX_ITEMS };
+  }
   const q = encodeURIComponent(`is:pr author:${username}`);
   const data = await ghFetch<RawSearchResponse>(
     `/search/issues?q=${q}&sort=updated&order=desc&per_page=${perPage}&page=${page}`,
     'search',
     onRateLimit
   );
+  const items = Array.isArray(data.items) ? data.items.map(mapSearchItem) : [];
   return {
-    items: data.items.map(mapSearchItem),
-    totalCount: data.total_count,
+    items,
+    totalCount: typeof data.total_count === 'number' ? data.total_count : items.length,
   };
 }
 
@@ -206,35 +249,42 @@ export async function fetchUserIssues(
   perPage = 100,
   onRateLimit?: (info: RateLimitInfo) => void
 ): Promise<{ items: IssueSummary[]; totalCount: number }> {
+  const maxPage = Math.ceil(SEARCH_API_MAX_ITEMS / perPage);
+  if (page > maxPage) {
+    return { items: [], totalCount: SEARCH_API_MAX_ITEMS };
+  }
   const q = encodeURIComponent(`is:issue author:${username}`);
   const data = await ghFetch<RawSearchResponse>(
     `/search/issues?q=${q}&sort=updated&order=desc&per_page=${perPage}&page=${page}`,
     'search',
     onRateLimit
   );
+  const items = Array.isArray(data.items)
+    ? data.items.map((item) => {
+        const { repoFullName, repoOwner, repoName } = parseRepoFullName(item.repository_url);
+        return {
+          id: item.id,
+          number: item.number,
+          title: item.title,
+          body: item.body ?? null,
+          html_url: item.html_url,
+          repository_url: item.repository_url ?? '',
+          repoFullName,
+          repoOwner,
+          repoName,
+          state: item.state,
+          created_at: item.created_at,
+          updated_at: item.updated_at,
+          closed_at: item.closed_at ?? null,
+          comments: typeof item.comments === 'number' ? item.comments : 0,
+          labels: Array.isArray(item.labels) ? item.labels : [],
+          user: item.user ?? FALLBACK_AUTHOR,
+        };
+      })
+    : [];
   return {
-    items: data.items.map((item) => {
-      const { repoFullName, repoOwner, repoName } = parseRepoFullName(item.repository_url);
-      return {
-        id: item.id,
-        number: item.number,
-        title: item.title,
-        body: item.body,
-        html_url: item.html_url,
-        repository_url: item.repository_url,
-        repoFullName,
-        repoOwner,
-        repoName,
-        state: item.state,
-        created_at: item.created_at,
-        updated_at: item.updated_at,
-        closed_at: item.closed_at,
-        comments: item.comments,
-        labels: item.labels ?? [],
-        user: item.user,
-      };
-    }),
-    totalCount: data.total_count,
+    items,
+    totalCount: typeof data.total_count === 'number' ? data.total_count : items.length,
   };
 }
 
@@ -244,16 +294,16 @@ export async function fetchIssueComments(
   onRateLimit?: (info: RateLimitInfo) => void
 ): Promise<TimelineItem[]> {
   const comments = await ghFetch<RawIssueComment[]>(
-    `/repos/${repoFullName}/issues/${number}/comments?per_page=100`,
+    `/repos/${encodeRepoPath(repoFullName)}/issues/${number}/comments?per_page=100`,
     'core',
     onRateLimit
   );
-  return comments
+  return (Array.isArray(comments) ? comments : [])
     .map((c) => ({
       id: `issue-comment-${c.id}`,
       kind: 'comment' as const,
       author: c.user ?? FALLBACK_AUTHOR,
-      body: c.body,
+      body: c.body ?? '',
       created_at: c.created_at,
       html_url: c.html_url,
     }))
@@ -274,7 +324,7 @@ interface RawPrDetail {
 
 interface RawIssueComment {
   id: number;
-  body: string;
+  body: string | null;
   created_at: string;
   html_url: string;
   user: { login: string; avatar_url: string; html_url: string } | null;
@@ -291,7 +341,7 @@ interface RawReview {
 
 interface RawReviewComment {
   id: number;
-  body: string;
+  body: string | null;
   created_at: string;
   html_url: string;
   path?: string;
@@ -299,43 +349,71 @@ interface RawReviewComment {
   user: { login: string; avatar_url: string; html_url: string } | null;
 }
 
-const FALLBACK_AUTHOR = {
-  login: 'ghost',
-  avatar_url: 'https://avatars.githubusercontent.com/u/10137?v=4',
-  html_url: 'https://github.com/ghost',
-};
-
 export async function fetchPullRequestActivity(
   repoFullName: string,
   number: number,
   onRateLimit?: (info: RateLimitInfo) => void
-): Promise<{ detail: PullRequestDetail; timeline: TimelineItem[] }> {
-  const base = `/repos/${repoFullName}`;
-  const [rawDetail, comments, reviews, reviewComments] = await Promise.all([
+): Promise<{
+  detail: PullRequestDetail | null;
+  timeline: TimelineItem[];
+  partialErrors: string[];
+}> {
+  const base = `/repos/${encodeRepoPath(repoFullName)}`;
+  const [detailRes, commentsRes, reviewsRes, reviewCommentsRes] = await Promise.allSettled([
     ghFetch<RawPrDetail>(`${base}/pulls/${number}`, 'core', onRateLimit),
     ghFetch<RawIssueComment[]>(`${base}/issues/${number}/comments?per_page=100`, 'core', onRateLimit),
     ghFetch<RawReview[]>(`${base}/pulls/${number}/reviews?per_page=100`, 'core', onRateLimit),
     ghFetch<RawReviewComment[]>(`${base}/pulls/${number}/comments?per_page=100`, 'core', onRateLimit),
   ]);
 
-  const detail: PullRequestDetail = {
-    additions: rawDetail.additions,
-    deletions: rawDetail.deletions,
-    changed_files: rawDetail.changed_files,
-    commits: rawDetail.commits,
-    headRef: rawDetail.head.ref,
-    baseRef: rawDetail.base.ref,
-    mergeable_state: rawDetail.mergeable_state,
-    requested_reviewers: rawDetail.requested_reviewers ?? [],
-    merged_by: rawDetail.merged_by ?? null,
-  };
+  const partialErrors: string[] = [];
+  if (detailRes.status === 'rejected') partialErrors.push('PR diff stats');
+  if (commentsRes.status === 'rejected') partialErrors.push('comments');
+  if (reviewsRes.status === 'rejected') partialErrors.push('reviews');
+  if (reviewCommentsRes.status === 'rejected') partialErrors.push('inline comments');
+
+  // If every single request failed, surface the first error directly
+  if (partialErrors.length === 4 && detailRes.status === 'rejected') {
+    throw detailRes.reason;
+  }
+
+  let detail: PullRequestDetail | null = null;
+  if (detailRes.status === 'fulfilled') {
+    const rawDetail = detailRes.value;
+    detail = {
+      additions: rawDetail.additions,
+      deletions: rawDetail.deletions,
+      changed_files: rawDetail.changed_files,
+      commits: rawDetail.commits,
+      headRef: rawDetail.head?.ref ?? 'unknown',
+      baseRef: rawDetail.base?.ref ?? 'unknown',
+      mergeable_state: rawDetail.mergeable_state,
+      requested_reviewers: Array.isArray(rawDetail.requested_reviewers)
+        ? rawDetail.requested_reviewers
+        : [],
+      merged_by: rawDetail.merged_by ?? null,
+    };
+  }
+
+  const comments =
+    commentsRes.status === 'fulfilled' && Array.isArray(commentsRes.value)
+      ? commentsRes.value
+      : [];
+  const reviews =
+    reviewsRes.status === 'fulfilled' && Array.isArray(reviewsRes.value)
+      ? reviewsRes.value
+      : [];
+  const reviewComments =
+    reviewCommentsRes.status === 'fulfilled' && Array.isArray(reviewCommentsRes.value)
+      ? reviewCommentsRes.value
+      : [];
 
   const timeline: TimelineItem[] = [
     ...comments.map((c) => ({
       id: `comment-${c.id}`,
       kind: 'comment' as const,
       author: c.user ?? FALLBACK_AUTHOR,
-      body: c.body,
+      body: c.body ?? '',
       created_at: c.created_at,
       html_url: c.html_url,
     })),
@@ -354,7 +432,7 @@ export async function fetchPullRequestActivity(
       id: `rcomment-${rc.id}`,
       kind: 'review_comment' as const,
       author: rc.user ?? FALLBACK_AUTHOR,
-      body: rc.body,
+      body: rc.body ?? '',
       created_at: rc.created_at,
       html_url: rc.html_url,
       filePath: rc.path,
@@ -362,5 +440,5 @@ export async function fetchPullRequestActivity(
     })),
   ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-  return { detail, timeline };
+  return { detail, timeline, partialErrors };
 }

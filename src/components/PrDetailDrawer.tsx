@@ -18,25 +18,25 @@ import type {
   RateLimitInfo,
   TimelineItem,
 } from '../types/github';
-import { getDemoActivity } from '../utils/demoData';
 import { formatDateTime, getContrastText, timeAgo } from '../utils/format';
+import { MarkdownBody } from './MarkdownBody';
 import { StatusBadge } from './StatusBadge';
 
 interface PrDetailDrawerProps {
   pr: PullRequestSummary | null;
-  isDemo: boolean;
   onClose: () => void;
   onRateLimit: (info: RateLimitInfo) => void;
 }
 
 const activityCache = new Map<
   number,
-  { updatedAt: string; detail: PullRequestDetail; timeline: TimelineItem[] }
+  { updatedAt: string; detail: PullRequestDetail | null; timeline: TimelineItem[]; partialErrors: string[] }
 >();
 
-export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDrawerProps) {
+export function PrDetailDrawer({ pr, onClose, onRateLimit }: PrDetailDrawerProps) {
   const [detail, setDetail] = useState<PullRequestDetail | null>(null);
   const [timeline, setTimeline] = useState<TimelineItem[]>([]);
+  const [partialErrors, setPartialErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,19 +52,11 @@ export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDra
   useEffect(() => {
     if (!pr) return;
 
-    if (isDemo) {
-      const demo = getDemoActivity(pr);
-      setDetail(demo.detail);
-      setTimeline(demo.timeline);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-
     const cached = activityCache.get(pr.id);
     if (cached && cached.updatedAt === pr.updated_at) {
       setDetail(cached.detail);
       setTimeline(cached.timeline);
+      setPartialErrors(cached.partialErrors);
       setError(null);
       setLoading(false);
       return;
@@ -73,6 +65,7 @@ export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDra
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setPartialErrors([]);
     setDetail(null);
     setTimeline([]);
 
@@ -83,9 +76,11 @@ export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDra
           updatedAt: pr.updated_at,
           detail: res.detail,
           timeline: res.timeline,
+          partialErrors: res.partialErrors,
         });
         setDetail(res.detail);
         setTimeline(res.timeline);
+        setPartialErrors(res.partialErrors);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -98,7 +93,7 @@ export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDra
     return () => {
       cancelled = true;
     };
-  }, [pr, isDemo, onRateLimit]);
+  }, [pr, onRateLimit]);
 
   if (!pr) return null;
 
@@ -130,7 +125,7 @@ export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDra
             <a
               href={pr.html_url}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-elevated transition-colors"
             >
               GitHub
@@ -194,8 +189,12 @@ export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDra
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-fg-subtle">
               Description
             </h3>
-            <div className="rounded-xl border border-border bg-canvas/40 p-4 text-sm leading-relaxed text-fg whitespace-pre-wrap break-words">
-              {pr.body?.trim() ? pr.body : <span className="italic text-fg-subtle">No description provided.</span>}
+            <div className="rounded-xl border border-border bg-canvas/40 p-4 text-sm text-fg">
+              {pr.body?.trim() ? (
+                <MarkdownBody text={pr.body} />
+              ) : (
+                <span className="italic text-fg-subtle">No description provided.</span>
+              )}
             </div>
           </section>
 
@@ -206,6 +205,12 @@ export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDra
                 Activity & Comments {timeline.length > 0 && `(${timeline.length})`}
               </h3>
             </div>
+
+            {!loading && partialErrors.length > 0 && (
+              <div className="mb-3 rounded-xl border border-issue/35 bg-issue/10 px-3.5 py-2.5 text-xs text-issue">
+                Could not load: {partialErrors.join(', ')}. Showing available data.
+              </div>
+            )}
 
             {loading && (
               <div className="flex items-center justify-center gap-2 rounded-xl border border-border bg-canvas/40 py-10 text-sm text-fg-muted">
@@ -287,7 +292,7 @@ function TimelineCard({ item }: { item: TimelineItem }) {
         <a
           href={item.html_url}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="shrink-0 text-[11px] text-fg-subtle hover:text-accent"
           title={formatDateTime(item.created_at)}
         >
@@ -308,9 +313,7 @@ function TimelineCard({ item }: { item: TimelineItem }) {
       )}
 
       {item.body?.trim() && (
-        <p className="mt-2 text-xs leading-relaxed text-fg whitespace-pre-wrap break-words">
-          {item.body}
-        </p>
+        <MarkdownBody text={item.body} className="mt-2 text-xs text-fg" />
       )}
     </div>
   );

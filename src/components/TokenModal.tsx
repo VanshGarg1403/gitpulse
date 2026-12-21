@@ -113,7 +113,7 @@ export function TokenModal({ open, currentToken, onClose, onSave }: TokenModalPr
               <a
                 href="https://github.com/settings/tokens/new?description=GitPulse%20(read-only)&scopes="
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="inline-flex shrink-0 items-center gap-1 font-medium text-accent hover:text-accent-hover"
               >
                 Create token

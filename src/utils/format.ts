@@ -39,3 +39,27 @@ export function getContrastText(hexColor: string): string {
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   return luminance > 0.58 ? '#1f2328' : '#ffffff';
 }
+
+/**
+ * Normalizes a GitHub username from raw input like "@torvalds",
+ * "https://github.com/torvalds", or "github.com/torvalds/linux".
+ * Returns null if the input cannot be a valid GitHub login.
+ */
+export function normalizeGitHubUsername(raw: string): string | null {
+  let s = raw.trim();
+  if (!s) return null;
+
+  // Strip URL prefix if user pasted a GitHub profile/repo URL
+  s = s.replace(/^https?:\/\/(www\.)?github\.com\//i, '');
+  s = s.replace(/^(www\.)?github\.com\//i, '');
+  // Strip leading @
+  s = s.replace(/^@+/, '');
+  // Keep only the first path segment (before / ? #)
+  s = s.split(/[/?#]/)[0]?.trim() ?? '';
+
+  // GitHub usernames: 1-39 chars, alphanumeric or single hyphens, no leading/trailing hyphen
+  if (!/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(s)) {
+    return null;
+  }
+  return s;
+}

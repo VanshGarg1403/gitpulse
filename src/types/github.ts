@@ -81,7 +81,7 @@ export interface RateLimitInfo {
   bucket: 'core' | 'search';
 }
 
-export type UpdateKind = 'new_pr' | 'status_changed' | 'new_comments' | 'updated';
+export type UpdateKind = 'new_pr' | 'new_issue' | 'status_changed' | 'new_comments' | 'updated';
 
 export interface PrSnapshot {
   updated_at: string;
@@ -89,8 +89,15 @@ export interface PrSnapshot {
   status: PrStatus;
 }
 
+export interface IssueSnapshot {
+  updated_at: string;
+  comments: number;
+  state: IssueStatus;
+}
+
 export interface PrUpdateEvent {
   id: string;
+  itemType?: 'pr' | 'issue';
   prId: number;
   prNumber: number;
   prTitle: string;
@@ -99,8 +106,8 @@ export interface PrUpdateEvent {
   kind: UpdateKind;
   summary: string;
   detectedAt: string;
-  fromStatus?: PrStatus;
-  toStatus?: PrStatus;
+  fromStatus?: PrStatus | IssueStatus;
+  toStatus?: PrStatus | IssueStatus;
   commentDelta?: number;
 }
 
