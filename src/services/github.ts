@@ -64,7 +64,7 @@ async function ghFetch<T>(
     if (isRateLimit) {
       const resetAt = rate?.reset;
       throw new GitHubApiError(
-        'GitHub public API rate limit reached. Wait for reset or try Demo mode.',
+        'GitHub public API rate limit reached. Please wait a moment for it to reset.',
         res.status,
         resetAt,
         true

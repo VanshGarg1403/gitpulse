@@ -11,7 +11,6 @@ import {
   Moon,
   RefreshCw,
   Search,
-  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
@@ -359,7 +358,10 @@ export default function App() {
 
         {/* Error Banner */}
         {tracker.error && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pr-closed/40 bg-pr-closed/10 px-4 py-3 text-sm text-pr-closed">
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pr-closed/40 bg-pr-closed/10 px-4 py-3 text-sm text-pr-closed"
+          >
             <div>
               <p className="font-medium">{tracker.error.message}</p>
               {rateLimitWarning && tracker.error instanceof GitHubApiError && tracker.error.resetAt && (
@@ -369,14 +371,6 @@ export default function App() {
                 </p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={tracker.loadDemo}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-elevated"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-accent" />
-              Try Demo Mode
-            </button>
           </div>
         )}
 
@@ -446,15 +440,7 @@ export default function App() {
                   </form>
 
                   <div className="animate-fade-up stagger-4 mt-4 flex flex-wrap items-center gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={tracker.loadDemo}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas/80 px-3 py-1.5 font-medium text-fg transition-colors duration-150 hover:border-accent/60 hover:bg-surface-elevated active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-                      Load Demo
-                    </button>
-                    <span className="text-fg-subtle pl-1">Try:</span>
+                    <span className="text-fg-subtle">Try:</span>
                     {['torvalds', 'gaearon', 'sindresorhus'].map((sample) => (
                       <button
                         key={sample}
@@ -495,32 +481,32 @@ export default function App() {
                   <div className="animate-float space-y-3">
                     <div className="rounded-2xl border border-accent/35 bg-surface-elevated/85 p-4 shadow-2xl shadow-black/40 backdrop-blur-md">
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-mono text-fg-muted">vercel/next.js #482</span>
+                        <span className="font-mono text-fg-muted">prod/probably-fine #420</span>
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-issue/15 px-2.5 py-0.5 text-[11px] font-semibold text-issue">
                           <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-issue" />
-                          +2 comments
+                          +42 comments
                         </span>
                       </div>
                       <p className="mt-2 text-sm font-semibold text-fg">
-                        feat(router): optimistic prefetching for nested routes
+                        fix: remove console.log(&ldquo;here 3&rdquo;) before manager sees
                       </p>
                       <div className="mt-3 flex items-center justify-between text-[11px] text-fg-subtle">
                         <span className="rounded-md bg-pr-open/15 px-2 py-0.5 font-medium text-pr-open">
                           Open
                         </span>
-                        <span className="font-mono">Updated 6m ago</span>
+                        <span className="font-mono">Updated 3m ago</span>
                       </div>
                     </div>
 
                     <div className="ml-6 rounded-2xl border border-pr-merged/35 bg-surface/90 p-4 shadow-xl shadow-black/30 backdrop-blur-md">
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-mono text-fg-muted">facebook/react #1934</span>
+                        <span className="font-mono text-fg-muted">startup/monorepo #69</span>
                         <span className="rounded-full bg-pr-merged/15 px-2.5 py-0.5 text-[11px] font-semibold text-pr-merged">
                           Merged
                         </span>
                       </div>
                       <p className="mt-1.5 text-sm font-semibold text-fg">
-                        fix(hooks): prevent stale closure in useEventCallback
+                        refactor: works on my machine, shipping Friday 4:59 PM
                       </p>
                     </div>
 
@@ -530,11 +516,11 @@ export default function App() {
                           <CircleDot className="h-4 w-4" />
                         </span>
                         <div>
-                          <p className="text-xs font-semibold text-fg">Issues Raised</p>
-                          <p className="text-[11px] text-fg-subtle">Viewed in-app with comments</p>
+                          <p className="text-xs font-semibold text-fg">Skill Issues Raised</p>
+                          <p className="text-[11px] text-fg-subtle">Blaming CSS since 2019</p>
                         </div>
                       </div>
-                      <span className="font-mono text-lg font-bold tabular-nums text-issue">19</span>
+                      <span className="font-mono text-lg font-bold tabular-nums text-issue">404</span>
                     </div>
                   </div>
                 </div>
@@ -637,11 +623,11 @@ export default function App() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {!tracker.isDemo && tracker.user && (
+                {tracker.user && (
                   <button
                     type="button"
                     onClick={() => tracker.toggleWatchlist(tracker.user!)}
-                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium leading-none transition-colors duration-150 ${
                       tracker.isWatchlisted(tracker.user.login)
                         ? 'border-accent/50 bg-accent/12 text-accent hover:bg-accent/20'
                         : 'border-border bg-canvas text-fg-muted hover:border-accent/50 hover:text-fg'
@@ -653,9 +639,10 @@ export default function App() {
                     }
                   >
                     <Bookmark
-                      className={`h-3.5 w-3.5 ${
+                      className={`h-3.5 w-3.5 shrink-0 ${
                         tracker.isWatchlisted(tracker.user.login) ? 'fill-current' : ''
                       }`}
+                      aria-hidden="true"
                     />
                     {tracker.isWatchlisted(tracker.user.login) ? 'Watchlisted' : 'Watchlist'}
                   </button>
@@ -665,19 +652,20 @@ export default function App() {
                   <button
                     type="button"
                     onClick={tracker.markAllRead}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-2.5 py-1.5 text-xs font-medium text-fg-muted hover:text-fg transition-colors"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 text-xs font-medium leading-none text-fg-muted transition-colors duration-150 hover:text-fg"
                   >
-                    <CheckCheck className="h-3.5 w-3.5" />
+                    <CheckCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     Mark all read
                   </button>
                 )}
 
-                <div className="flex items-center rounded-lg border border-border bg-canvas px-2 py-1 text-xs">
-                  <span className="mr-1.5 text-fg-subtle">Auto-poll:</span>
+                <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 text-xs leading-none">
+                  <span className="text-fg-subtle">Auto-poll</span>
                   <select
+                    aria-label="Auto-poll interval"
                     value={tracker.pollInterval}
                     onChange={(e) => tracker.setPollInterval(Number(e.target.value) as PollIntervalMs)}
-                    className="bg-transparent font-medium text-fg focus:outline-none"
+                    className="h-full cursor-pointer bg-transparent py-0 pr-0.5 font-mono text-xs font-medium leading-none text-fg focus:outline-none"
                   >
                     <option value={0}>Off</option>
                     <option value={60_000}>1m</option>
@@ -685,22 +673,22 @@ export default function App() {
                     <option value={300_000}>5m</option>
                     <option value={600_000}>10m</option>
                   </select>
-                  {tracker.pollInterval > 0 && !tracker.isDemo && tracker.nextPollInSec > 0 && (
-                    <span className="ml-2 font-mono text-[11px] text-fg-subtle">
-                      ({formatCountdown(tracker.nextPollInSec)})
+                  {tracker.pollInterval > 0 && tracker.nextPollInSec > 0 && (
+                    <span className="border-l border-border-subtle pl-2 font-mono text-[11px] tabular-nums text-fg-subtle">
+                      {formatCountdown(tracker.nextPollInSec)}
                     </span>
                   )}
-                </div>
+                </label>
 
                 <button
                   type="button"
                   onClick={tracker.refresh}
                   disabled={tracker.refreshing}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-fg hover:bg-surface-elevated disabled:opacity-50 transition-colors"
-                  title={tracker.isDemo ? 'Simulate a new PR update' : 'Refresh PRs now'}
+                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 text-xs font-medium leading-none text-fg transition-colors duration-150 hover:bg-surface-elevated disabled:opacity-50"
+                  title="Refresh PRs now"
                 >
-                  <RefreshCw className={`h-3.5 w-3.5 ${tracker.refreshing ? 'animate-spin' : ''}`} />
-                  {tracker.isDemo ? 'Simulate Update' : 'Refresh'}
+                  <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${tracker.refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  Refresh
                 </button>
               </div>
             </section>
