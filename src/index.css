@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
   --color-canvas: var(--bg-canvas);
@@ -14,44 +14,56 @@
   --color-fg-subtle: var(--fg-subtle);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
   --color-pr-open: var(--pr-open);
   --color-pr-merged: var(--pr-merged);
   --color-pr-closed: var(--pr-closed);
   --color-pr-draft: var(--pr-draft);
+  --color-issue: var(--issue);
 }
 
 :root {
-  --bg-canvas: #f6f8fa;
+  color-scheme: light;
+  --bg-canvas: #f8fafc;
   --bg-surface: #ffffff;
-  --bg-surface-elevated: #f3f4f6;
-  --border-color: #d0d7de;
-  --border-subtle: #e5e9ee;
-  --fg-primary: #1f2328;
-  --fg-muted: #59636e;
-  --fg-subtle: #818b98;
-  --accent: #0969da;
-  --accent-hover: #0550ae;
-  --pr-open: #1a7f37;
-  --pr-merged: #8250df;
-  --pr-closed: #cf222e;
-  --pr-draft: #6e7781;
+  --bg-surface-elevated: #f1f5f9;
+  --border-color: #cbd5e1;
+  --border-subtle: #e2e8f0;
+  --fg-primary: #0f172a;
+  --fg-muted: #475569;
+  --fg-subtle: #64748b;
+  --accent: #059669;
+  --accent-hover: #047857;
+  --accent-fg: #ffffff;
+  --pr-open: #15803d;
+  --pr-merged: #7c3aed;
+  --pr-closed: #dc2626;
+  --pr-draft: #64748b;
+  --issue: #d97706;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .dark {
-  --bg-canvas: #0b0e14;
-  --bg-surface: #121721;
-  --bg-surface-elevated: #1a2230;
-  --border-color: #263042;
-  --border-subtle: #1c2433;
-  --fg-primary: #e6edf3;
-  --fg-muted: #919eb2;
-  --fg-subtle: #657389;
-  --accent: #58a6ff;
-  --accent-hover: #79b8ff;
-  --pr-open: #3fb950;
-  --pr-merged: #a371f7;
-  --pr-closed: #f85149;
-  --pr-draft: #8b949e;
+  color-scheme: dark;
+  --bg-canvas: #090d16;
+  --bg-surface: #101725;
+  --bg-surface-elevated: #172133;
+  --border-color: #243147;
+  --border-subtle: #1a2436;
+  --fg-primary: #f1f5f9;
+  --fg-muted: #94a3b8;
+  --fg-subtle: #64748b;
+  --accent: #10b981;
+  --accent-hover: #34d399;
+  --accent-fg: #042f2e;
+  --pr-open: #22c55e;
+  --pr-merged: #a78bfa;
+  --pr-closed: #f87171;
+  --pr-draft: #94a3b8;
+  --issue: #f59e0b;
 }
 
 @layer base {
@@ -60,6 +72,25 @@
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
     color: var(--fg-primary);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  select,
+  input {
+    touch-action: manipulation;
+  }
+
+  select option {
+    background-color: var(--bg-surface);
+    color: var(--fg-primary);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 
   * {
@@ -68,31 +99,72 @@
   }
 }
 
-@keyframes slideInRight {
+.app-canvas {
+  background-image:
+    radial-gradient(ellipse 58% 36% at 50% -14%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%);
+}
+
+/* Smooth GPU-only drawer & backdrop motion (emil-design-eng / animate) */
+@keyframes drawerEnter {
   from {
     transform: translateX(100%);
-    opacity: 0.8;
   }
   to {
     transform: translateX(0);
+  }
+}
+
+@keyframes backdropEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
     opacity: 1;
   }
 }
 
 .animate-slide-in {
-  animation: slideInRight 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: drawerEnter 260ms var(--ease-drawer) both;
 }
 
-.app-ambient-bg {
-  background-image:
-    radial-gradient(ellipse 65% 40% at 50% -12%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
-    radial-gradient(ellipse 40% 30% at 88% 8%, color-mix(in srgb, var(--pr-merged) 11%, transparent), transparent 65%);
+.animate-backdrop {
+  animation: backdropEnter 180ms var(--ease-out) both;
 }
 
-.hero-grid {
-  background-image:
-    linear-gradient(to right, color-mix(in srgb, var(--border-color) 42%, transparent) 1px, transparent 1px),
-    linear-gradient(to bottom, color-mix(in srgb, var(--border-color) 42%, transparent) 1px, transparent 1px);
-  background-size: 28px 28px;
-  mask-image: radial-gradient(ellipse 70% 70% at 50% 40%, black 20%, transparent 80%);
+/* Large list performance (vercel-react-best-practices) */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 112px;
+}
+
+/* Pointer-gated hover lift (prevents sticky hover on touch devices) */
+@media (hover: hover) and (pointer: fine) {
+  .interactive-card:hover {
+    transform: translateY(-1px);
+  }
+}
+
+/* Accessibility: honor prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-in {
+    animation-name: fadeIn;
+    animation-duration: 160ms;
+  }
+
+  .animate-backdrop {
+    animation-duration: 120ms;
+  }
+
+  .interactive-card:hover {
+    transform: none;
+  }
 }

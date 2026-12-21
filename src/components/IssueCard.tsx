@@ -1,4 +1,5 @@
 import { CheckCircle2, CircleDot, ExternalLink, MessageSquare } from 'lucide-react';
+import type { KeyboardEvent } from 'react';
 import type { IssueSummary } from '../types/github';
 import { getContrastText, timeAgo } from '../utils/format';
 
@@ -11,30 +12,40 @@ interface IssueCardProps {
 export function IssueCard({ issue, showRepo = true, onSelect }: IssueCardProps) {
   const isOpen = issue.state === 'open';
 
+  const handleKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelect(issue);
+    }
+  };
+
   return (
     <article
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect(issue)}
-      className="group relative cursor-pointer rounded-2xl border border-border bg-surface/95 p-4 shadow-xs transition-all duration-150 hover:border-fg-subtle/50 hover:bg-surface-elevated/55 hover:shadow-md"
+      onKeyDown={handleKeyDown}
+      className="cv-auto group relative cursor-pointer rounded-xl border border-border bg-surface p-4 transition-[border-color,background-color] duration-150 hover:border-issue/50 hover:bg-surface-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-issue focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
     >
-      <div className="flex items-start gap-3.5">
-        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-canvas/80">
+      <div className="flex items-start gap-3">
+        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-canvas/70">
           {isOpen ? (
-            <CircleDot className="h-4 w-4 text-pr-open" />
+            <CircleDot className="h-4 w-4 text-pr-open" aria-hidden="true" />
           ) : (
-            <CheckCircle2 className="h-4 w-4 text-pr-merged" />
+            <CheckCircle2 className="h-4 w-4 text-pr-merged" aria-hidden="true" />
           )}
         </div>
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {showRepo && (
-              <span className="font-mono text-xs font-medium text-fg-muted">
+              <span translate="no" className="truncate font-mono text-xs font-medium text-fg-muted">
                 {issue.repoFullName}
               </span>
             )}
-            <span className="font-mono text-xs text-fg-subtle">#{issue.number}</span>
+            <span className="font-mono text-xs text-fg-subtle tabular-nums">#{issue.number}</span>
             <span
-              className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                 isOpen
                   ? 'border-pr-open/30 bg-pr-open/12 text-pr-open'
                   : 'border-pr-merged/30 bg-pr-merged/12 text-pr-merged'
@@ -44,7 +55,7 @@ export function IssueCard({ issue, showRepo = true, onSelect }: IssueCardProps) 
             </span>
           </div>
 
-          <h3 className="mt-1 text-sm font-semibold leading-snug text-fg transition-colors group-hover:text-accent">
+          <h3 className="mt-1 text-sm font-semibold leading-snug text-fg transition-colors duration-150 group-hover:text-issue">
             {issue.title}
           </h3>
 
@@ -57,7 +68,7 @@ export function IssueCard({ issue, showRepo = true, onSelect }: IssueCardProps) 
                     backgroundColor: `#${label.color}`,
                     color: getContrastText(label.color),
                   }}
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium leading-tight"
+                  className="rounded-md px-2 py-0.5 text-[11px] font-medium leading-tight"
                 >
                   {label.name}
                 </span>
@@ -69,8 +80,8 @@ export function IssueCard({ issue, showRepo = true, onSelect }: IssueCardProps) 
           )}
 
           <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
-            <span className="inline-flex items-center gap-1">
-              <MessageSquare className="h-3.5 w-3.5" />
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
               {issue.comments}
             </span>
             <span>Updated {timeAgo(issue.updated_at)}</span>
@@ -83,10 +94,11 @@ export function IssueCard({ issue, showRepo = true, onSelect }: IssueCardProps) 
             href={issue.html_url}
             target="_blank"
             rel="noreferrer"
+            aria-label={`Open issue #${issue.number} on GitHub`}
             title="Open on GitHub"
-            className="rounded-lg p-1.5 text-fg-muted transition-colors hover:bg-surface-elevated hover:text-fg"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted transition-colors duration-150 hover:bg-surface-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <ExternalLink className="h-4 w-4" />
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
           </a>
         </div>
       </div>

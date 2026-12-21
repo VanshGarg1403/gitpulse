@@ -105,7 +105,7 @@ export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDra
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-[1px]"
+        className="animate-backdrop absolute inset-0 bg-black/55 backdrop-blur-[1px]"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -147,7 +147,7 @@ export function PrDetailDrawer({ pr, isDemo, onClose, onRateLimit }: PrDetailDra
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-6 py-5 space-y-6">
           {/* Metadata strip */}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border bg-canvas/70 px-4 py-3 text-xs text-fg-muted">
             <span title={formatDateTime(pr.created_at)}>Opened {timeAgo(pr.created_at)}</span>
@@ -251,6 +251,9 @@ function TimelineCard({ item }: { item: TimelineItem }) {
           <img
             src={item.author.avatar_url}
             alt={item.author.login}
+            width={20}
+            height={20}
+            loading="lazy"
             className="h-5 w-5 rounded-full border border-border"
           />
           <span className="truncate text-xs font-semibold text-fg">{item.author.login}</span>

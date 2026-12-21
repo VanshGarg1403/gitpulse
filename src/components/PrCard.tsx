@@ -1,4 +1,5 @@
 import { Check, ExternalLink, MessageSquare, Sparkles } from 'lucide-react';
+import type { KeyboardEvent } from 'react';
 import type { PullRequestSummary, UnreadInfo } from '../types/github';
 import { getContrastText, timeAgo } from '../utils/format';
 import { StatusIcon } from './StatusBadge';
@@ -12,56 +13,66 @@ interface PrCardProps {
 }
 
 export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: PrCardProps) {
+  const handleKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onSelect(pr);
+    }
+  };
+
   return (
     <article
+      role="button"
+      tabIndex={0}
       onClick={() => onSelect(pr)}
-      className={`group relative cursor-pointer rounded-2xl border p-4 shadow-xs transition-all duration-150 ${
+      onKeyDown={handleKeyDown}
+      className={`cv-auto group relative cursor-pointer rounded-xl border p-4 transition-[border-color,background-color] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
         unread
-          ? 'border-accent/50 bg-gradient-to-r from-accent/[0.08] via-accent/[0.03] to-surface hover:border-accent/80 hover:shadow-md'
-          : 'border-border bg-surface/95 hover:border-fg-subtle/50 hover:bg-surface-elevated/55 hover:shadow-md'
+          ? 'border-accent/45 bg-accent/[0.06] hover:border-accent/80 hover:bg-accent/[0.09]'
+          : 'border-border bg-surface hover:border-fg-subtle/55 hover:bg-surface-elevated/60'
       }`}
     >
       {unread && (
         <span
-          aria-label="Unread update"
-          className="absolute top-4 left-0 h-9 w-1 rounded-r-full bg-accent shadow-[0_0_8px_var(--accent)]"
+          aria-hidden="true"
+          className="absolute top-3.5 bottom-3.5 left-0 w-[3px] rounded-r-full bg-accent"
         />
       )}
 
-      <div className="flex items-start gap-3.5">
-        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-canvas/80">
+      <div className="flex items-start gap-3">
+        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-canvas/70">
           <StatusIcon status={pr.status} className="h-4 w-4" />
         </div>
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {showRepo && (
-              <span className="font-mono text-xs font-medium text-fg-muted">
+              <span translate="no" className="truncate font-mono text-xs font-medium text-fg-muted">
                 {pr.repoFullName}
               </span>
             )}
-            <span className="font-mono text-xs text-fg-subtle">#{pr.number}</span>
+            <span className="font-mono text-xs text-fg-subtle tabular-nums">#{pr.number}</span>
 
             {unread && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {unread.isNewPr && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-accent">
-                    <Sparkles className="h-2.5 w-2.5" />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent">
+                    <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
                     New PR
                   </span>
                 )}
                 {unread.statusChanged && (
-                  <span className="inline-flex items-center rounded-full bg-pr-merged/15 px-2 py-0.5 text-[11px] font-semibold text-pr-merged">
-                    {unread.previousStatus} → {pr.status}
+                  <span className="inline-flex items-center rounded-full bg-pr-merged/15 px-2 py-0.5 text-[11px] font-medium text-pr-merged">
+                    {unread.previousStatus} to {pr.status}
                   </span>
                 )}
                 {unread.commentDelta > 0 && (
-                  <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-500 dark:text-amber-400">
+                  <span className="inline-flex items-center rounded-full bg-issue/15 px-2 py-0.5 text-[11px] font-medium tabular-nums text-issue">
                     +{unread.commentDelta} comment{unread.commentDelta === 1 ? '' : 's'}
                   </span>
                 )}
                 {!unread.isNewPr && !unread.statusChanged && unread.commentDelta === 0 && (
-                  <span className="inline-flex items-center rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-semibold text-accent">
+                  <span className="inline-flex items-center rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-medium text-accent">
                     Updated
                   </span>
                 )}
@@ -69,7 +80,7 @@ export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: Pr
             )}
           </div>
 
-          <h3 className="mt-1 text-sm font-semibold leading-snug text-fg group-hover:text-accent transition-colors">
+          <h3 className="mt-1 text-sm font-semibold leading-snug text-fg transition-colors duration-150 group-hover:text-accent">
             {pr.title}
           </h3>
 
@@ -82,7 +93,7 @@ export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: Pr
                     backgroundColor: `#${label.color}`,
                     color: getContrastText(label.color),
                   }}
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium leading-tight"
+                  className="rounded-md px-2 py-0.5 text-[11px] font-medium leading-tight"
                 >
                   {label.name}
                 </span>
@@ -94,8 +105,8 @@ export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: Pr
           )}
 
           <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
-            <span className="inline-flex items-center gap-1">
-              <MessageSquare className="h-3.5 w-3.5" />
+            <span className="inline-flex items-center gap-1 tabular-nums">
+              <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
               {pr.comments}
             </span>
             <span>Updated {timeAgo(pr.updated_at)}</span>
@@ -111,20 +122,22 @@ export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: Pr
             <button
               type="button"
               onClick={() => onMarkRead(pr.id)}
+              aria-label={`Mark PR #${pr.number} as read`}
               title="Mark as read"
-              className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-elevated hover:text-fg transition-colors"
+              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors duration-150 hover:bg-surface-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              <Check className="h-4 w-4" />
+              <Check className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
           <a
             href={pr.html_url}
             target="_blank"
             rel="noreferrer"
+            aria-label={`Open PR #${pr.number} on GitHub`}
             title="Open on GitHub"
-            className="rounded-lg p-1.5 text-fg-muted hover:bg-surface-elevated hover:text-fg transition-colors"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-fg-muted transition-colors duration-150 hover:bg-surface-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <ExternalLink className="h-4 w-4" />
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
           </a>
         </div>
       </div>

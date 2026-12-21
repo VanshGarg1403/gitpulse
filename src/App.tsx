@@ -15,7 +15,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityPanel } from './components/ActivityPanel';
 import { IssueCard } from './components/IssueCard';
 import { IssueDetailDrawer } from './components/IssueDetailDrawer';
@@ -48,13 +48,44 @@ export default function App() {
   const [selectedIssue, setSelectedIssue] = useState<IssueSummary | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
+  const initializedFromUrl = useRef(false);
 
   useEffect(() => {
     const root = document.documentElement;
     if (theme === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
     saveTheme(theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#090d16' : '#f8fafc');
+    }
   }, [theme]);
+
+  // Restore ?user= & ?tab= from URL once on initial load
+  useEffect(() => {
+    if (initializedFromUrl.current) return;
+    initializedFromUrl.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const urlUser = params.get('user')?.trim();
+    const urlTab = params.get('tab');
+    if (urlTab === 'issues' || urlTab === 'prs') {
+      setActiveSection(urlTab);
+    }
+    if (urlUser) {
+      setInputUser(urlUser);
+      void tracker.loadProfile(urlUser);
+    }
+  }, [tracker]);
+
+  // Keep URL synced with active profile & tab for shareable links
+  useEffect(() => {
+    if (!tracker.user || tracker.isDemo) return;
+    const params = new URLSearchParams(window.location.search);
+    params.set('user', tracker.user.login);
+    params.set('tab', activeSection);
+    const nextUrl = `${window.location.pathname}?${params.toString()}`;
+    window.history.replaceState(null, '', nextUrl);
+  }, [tracker.user, tracker.isDemo, activeSection]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -187,37 +218,53 @@ export default function App() {
   const rateLimitWarning = tracker.error instanceof GitHubApiError && tracker.error.isRateLimit;
 
   return (
-    <div className="app-ambient-bg min-h-screen bg-canvas text-fg">
+    <div className="app-canvas min-h-screen bg-canvas text-fg">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-accent focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-accent-fg"
+      >
+        Skip to content
+      </a>
+
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-border/80 bg-surface/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-border/80 bg-surface/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-pr-merged text-white shadow-sm">
-              <GitPullRequest className="h-4.5 w-4.5" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accent-fg shadow-xs">
+              <GitPullRequest className="h-4.5 w-4.5" aria-hidden="true" />
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-tight text-fg">GitPulse</h1>
-              <p className="text-[11px] text-fg-subtle">GitHub PR & Issue Tracker</p>
+              <h1 translate="no" className="text-sm font-bold tracking-tight text-fg">
+                GitPulse
+              </h1>
+              <p className="text-[11px] text-fg-subtle">PR &amp; Issue Tracker</p>
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="flex flex-1 max-w-md items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-subtle" />
+          <form onSubmit={handleSubmit} className="flex w-full max-w-md flex-1 items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-fg-subtle"
+                aria-hidden="true"
+              />
               <input
                 type="text"
+                name="github-username"
+                aria-label="GitHub username"
+                autoComplete="off"
+                spellCheck={false}
                 value={inputUser}
                 onChange={(e) => setInputUser(e.target.value)}
-                placeholder="GitHub username (e.g. torvalds)"
-                className="w-full rounded-lg border border-border bg-canvas py-1.5 pr-3 pl-9 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+                placeholder="GitHub username (e.g. torvalds)…"
+                className="w-full rounded-lg border border-border bg-canvas py-1.5 pr-3 pl-9 text-sm text-fg placeholder:text-fg-subtle focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
               />
             </div>
             <button
               type="submit"
               disabled={tracker.loading || !inputUser.trim()}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50 transition-colors"
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-3.5 text-sm font-semibold text-accent-fg transition-colors duration-150 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
             >
-              {tracker.loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Track'}
+              {tracker.loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : 'Track'}
             </button>
           </form>
 
@@ -225,13 +272,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActivityOpen(true)}
-              className="relative inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface-elevated transition-colors"
+              aria-label="Open updates timeline"
+              className="relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas px-2.5 text-xs font-medium text-fg transition-colors duration-150 hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               title="Updates Timeline"
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">Updates</span>
               {tracker.unreadCount > 0 && (
-                <span className="rounded-full bg-accent px-1.5 py-0.2 text-[10px] font-bold text-white">
+                <span className="rounded-full bg-accent px-1.5 py-0.2 font-mono text-[10px] font-bold tabular-nums text-accent-fg">
                   {tracker.unreadCount}
                 </span>
               )}
@@ -240,16 +288,16 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-              aria-label="Toggle color theme"
-              className="rounded-lg border border-border p-1.5 text-fg-muted hover:bg-surface-elevated hover:text-fg transition-colors"
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border bg-canvas text-fg-muted transition-colors duration-150 hover:bg-surface-elevated hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === 'dark' ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
             </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-5">
+      <main id="main-content" className="mx-auto max-w-6xl space-y-4 px-4 py-6 sm:px-6">
         {/* Watchlist quick-switch bar */}
         {tracker.watchlist.length > 0 && (
           <section
@@ -330,56 +378,54 @@ export default function App() {
           </div>
         )}
 
-        {/* Empty / Welcome state */}
+        {/* Empty / Welcome state — editorial command-center layout */}
         {!tracker.user && !tracker.loading && (
-          <section className="relative overflow-hidden rounded-3xl border border-border bg-surface/90 px-6 py-20 text-center shadow-sm">
-            <div className="hero-grid pointer-events-none absolute inset-0 opacity-60" aria-hidden="true" />
-            <div className="relative z-10">
-              <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-[11px] font-semibold text-accent">
-                <Sparkles className="h-3 w-3" />
-                Zero setup · Live updates · One-click Watchlist
-              </div>
-              <div className="mx-auto mt-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-accent to-pr-merged text-white shadow-lg shadow-accent/25">
-                <GitPullRequest className="h-7 w-7" />
-              </div>
-              <h2 className="mx-auto mt-5 max-w-xl text-2xl font-bold tracking-tight text-fg sm:text-3xl">
-                Track every Pull Request & Issue from any GitHub profile
-              </h2>
-              <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-fg-muted">
-                Enter a public GitHub username above to see all their PRs, issues raised, grouped
-                repositories, statuses, new comments, reviews, and live unread badges.
+          <section className="rounded-2xl border border-border bg-surface p-6 sm:p-10">
+            <div className="max-w-2xl">
+              <p className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-1 text-xs font-medium text-accent">
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                Live GitHub PR &amp; issue monitor
               </p>
 
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+              <h2 className="mt-4 text-3xl font-bold tracking-tight text-fg sm:text-4xl">
+                Every pull request and issue from any public GitHub profile.
+              </h2>
+
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-fg-muted sm:text-base">
+                Track repositories, review statuses, new comments, and issues raised in one fast
+                browser dashboard. Save profiles to your watchlist for one-click checks.
+              </p>
+
+              <div className="mt-6 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={tracker.loadDemo}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-accent/30 hover:bg-accent-hover transition-all"
+                  className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-accent-fg transition-colors duration-150 hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                 >
-                  <Sparkles className="h-4 w-4" />
+                  <Sparkles className="h-4 w-4" aria-hidden="true" />
                   Load Demo Profile
                 </button>
-              </div>
 
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs">
-                <span className="text-fg-subtle">Try:</span>
-                {['torvalds', 'gaearon', 'sindresorhus'].map((sample) => (
-                  <button
-                    key={sample}
-                    type="button"
-                    onClick={() => {
-                      setInputUser(sample);
-                      void tracker.loadProfile(sample);
-                    }}
-                    className="rounded-full border border-border bg-canvas/90 px-3 py-1 font-mono text-fg-muted hover:border-accent hover:text-accent transition-colors"
-                  >
-                    @{sample}
-                  </button>
-                ))}
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="text-fg-subtle">Quick try:</span>
+                  {['torvalds', 'gaearon', 'sindresorhus'].map((sample) => (
+                    <button
+                      key={sample}
+                      type="button"
+                      onClick={() => {
+                        setInputUser(sample);
+                        void tracker.loadProfile(sample);
+                      }}
+                      className="cursor-pointer rounded-md border border-border bg-canvas px-2.5 py-1.5 font-mono text-fg-muted transition-colors duration-150 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    >
+                      @{sample}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {tracker.recentUsers.length > 0 && (
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5 text-xs">
+                <div className="mt-5 flex flex-wrap items-center gap-1.5 border-t border-border-subtle pt-4 text-xs">
                   <span className="text-fg-subtle">Recent:</span>
                   {tracker.recentUsers.map((u) => (
                     <button
@@ -389,7 +435,7 @@ export default function App() {
                         setInputUser(u);
                         void tracker.loadProfile(u);
                       }}
-                      className="rounded-full border border-border bg-surface px-3 py-1 font-mono text-fg-muted hover:border-accent hover:text-accent transition-colors"
+                      className="cursor-pointer rounded-md border border-border-subtle bg-canvas px-2.5 py-1 font-mono text-fg-muted transition-colors duration-150 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       @{u}
                     </button>
@@ -404,13 +450,14 @@ export default function App() {
         {tracker.user && (
           <>
             {/* Profile card & polling bar */}
-            <section className="relative overflow-hidden flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface/95 p-4 sm:p-5 shadow-sm">
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-accent via-pr-merged to-amber-500 opacity-75" />
-              <div className="flex items-center gap-3.5 min-w-0">
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4 sm:p-5">
+              <div className="flex min-w-0 items-center gap-3.5">
                 <img
                   src={tracker.user.avatar_url}
                   alt={tracker.user.login}
-                  className="h-13 w-13 rounded-full border-2 border-accent/30 shadow-xs"
+                  width={48}
+                  height={48}
+                  className="h-12 w-12 shrink-0 rounded-full border border-border"
                 />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -421,34 +468,33 @@ export default function App() {
                       href={tracker.user.html_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-xs text-fg-muted hover:text-accent"
+                      translate="no"
+                      className="inline-flex items-center gap-1 font-mono text-xs text-fg-muted hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       @{tracker.user.login}
-                      <ExternalLink className="h-3 w-3" />
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
                     </a>
                     {tracker.isDemo && (
-                      <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-500 dark:text-amber-400">
+                      <span className="rounded-full bg-issue/15 px-2 py-0.5 text-[10px] font-semibold text-issue">
                         DEMO
                       </span>
                     )}
                   </div>
                   {tracker.user.bio && (
-                    <p className="mt-0.5 truncate text-xs text-fg-muted max-w-xl">
+                    <p className="mt-0.5 max-w-xl truncate text-xs text-fg-muted">
                       {tracker.user.bio}
                     </p>
                   )}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-fg-subtle">
-                    <span className="rounded-full bg-canvas px-2 py-0.5 border border-border-subtle">
-                      {tracker.totalCount} total PRs
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 border border-amber-500/20 text-amber-600 dark:text-amber-400">
-                      <CircleDot className="h-2.5 w-2.5" />
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-fg-subtle tabular-nums">
+                    <span>{tracker.totalCount} total PRs</span>
+                    <span className="inline-flex items-center gap-1 text-issue">
+                      <CircleDot className="h-2.5 w-2.5" aria-hidden="true" />
                       {tracker.issuesTotalCount} issues raised
                     </span>
-                    {tracker.lastSyncedAt && <span>· Synced {timeAgo(tracker.lastSyncedAt)}</span>}
+                    {tracker.lastSyncedAt && <span>Synced {timeAgo(tracker.lastSyncedAt)}</span>}
                     {tracker.coreRate && (
                       <span title="GitHub unauthenticated REST API quota">
-                        · API {tracker.coreRate.remaining}/{tracker.coreRate.limit}
+                        API {tracker.coreRate.remaining}/{tracker.coreRate.limit}
                       </span>
                     )}
                   </div>
@@ -556,17 +602,17 @@ export default function App() {
                     setActiveSection('prs');
                     setRepoFilter('all');
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition-colors duration-150 ${
                     activeSection === 'prs'
-                      ? 'bg-accent text-white shadow-xs'
+                      ? 'bg-accent text-accent-fg shadow-xs'
                       : 'text-fg-muted hover:text-fg'
                   }`}
                 >
-                  <GitPullRequest className="h-3.5 w-3.5" />
+                  <GitPullRequest className="h-3.5 w-3.5" aria-hidden="true" />
                   Pull Requests
                   <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                      activeSection === 'prs' ? 'bg-white/20 text-white' : 'bg-surface-elevated text-fg-muted'
+                    className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                      activeSection === 'prs' ? 'bg-black/15 text-accent-fg' : 'bg-surface-elevated text-fg-muted'
                     }`}
                   >
                     {tracker.prs.length}
@@ -578,17 +624,17 @@ export default function App() {
                     setActiveSection('issues');
                     setRepoFilter('all');
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition-colors duration-150 ${
                     activeSection === 'issues'
-                      ? 'bg-amber-500 text-white shadow-xs'
+                      ? 'bg-issue text-slate-950 shadow-xs'
                       : 'text-fg-muted hover:text-fg'
                   }`}
                 >
-                  <CircleDot className="h-3.5 w-3.5" />
+                  <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
                   Issues Raised
                   <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] ${
-                      activeSection === 'issues' ? 'bg-white/20 text-white' : 'bg-surface-elevated text-fg-muted'
+                    className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                      activeSection === 'issues' ? 'bg-black/15 text-slate-950' : 'bg-surface-elevated text-fg-muted'
                     }`}
                   >
                     {tracker.issuesTotalCount}

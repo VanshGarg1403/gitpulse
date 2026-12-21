@@ -26,7 +26,7 @@ export function ActivityPanel({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-[1px]"
+        className="animate-backdrop absolute inset-0 bg-black/55 backdrop-blur-[1px]"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -78,7 +78,7 @@ export function ActivityPanel({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-2.5">
           {events.length === 0 ? (
             <div className="py-12 text-center text-sm text-fg-muted">
               <Bell className="mx-auto mb-2.5 h-6 w-6 text-fg-subtle" />
