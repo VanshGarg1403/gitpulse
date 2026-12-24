@@ -3,16 +3,19 @@ import type {
   ContributorProfileCheck,
   ContributorStat,
   GitHubUser,
+  IssueLikelihood,
   IssueSummary,
   LeaderboardResult,
   MaintainerEntry,
   MergedPrRef,
+  OrgIssuesResult,
   OrgScanResult,
   PrLabel,
   PrStatus,
   PullRequestDetail,
   PullRequestSummary,
   RateLimitInfo,
+  ScoredIssue,
   TimelineItem,
 } from '../types/github';
 
@@ -153,6 +156,9 @@ export interface RawSearchItem {
   comments?: number;
   labels?: PrLabel[];
   author_association?: AuthorAssociation;
+  assignee?: { login: string } | null;
+  assignees?: Array<{ login: string }>;
+  reactions?: { total_count?: number };
   user: {
     id?: number;
     type?: string;
@@ -1551,6 +1557,216 @@ export async function fetchRepoLeaderboard(
       publicOrgMembers,
       veteranCutoffIso: GSOC_2027_VETERAN_CUTOFF,
     }),
+    scannedAt: new Date().toISOString(),
+  };
+}
+
+const GOOD_FIRST_ISSUE_RE =
+  /(good\s*first\s*issue|first[\s-]*timers?[\s-]*only|beginner|starter|easy\b|newcomer)/i;
+const HELP_WANTED_RE =
+  /(help\s*wanted|prs?\s*welcome|contributions?\s*welcome|up\s*for\s*grabs)/i;
+const GSOC_LABEL_RE = /(gsoc|google\s*summer\s*of\s*code|hacktoberfest|bounty)/i;
+const CONFIRMED_LABEL_RE = /(approved|accepted|confirmed|ready|triaged|to[\s-]*do)/i;
+const BUG_LABEL_RE = /(\bbug\b|regression|crash|broken|\bfix\b)/i;
+const FEATURE_LABEL_RE = /(enhancement|feature|improvement)/i;
+const SEVERE_RED_FLAG_RE =
+  /(wont[\s-]*fix|won'?t[\s-]*fix|invalid|duplicate|spam|not[\s-]*planned|declined)/i;
+const SOFT_RED_FLAG_RE =
+  /(stale|blocked|on[\s-]*hold|needs[\s-]*(discussion|info|more[\s-]*info|triage|repro|decision)|waiting|rfc|question|support|discussion)/i;
+
+const MAINTAINER_ASSOC = new Set<AuthorAssociation>(['OWNER', 'MEMBER', 'COLLABORATOR']);
+
+export function scoreOrgIssue(item: RawSearchItem, nowMs = Date.now()): ScoredIssue {
+  const { repoFullName, repoOwner, repoName } = parseRepoFullName(item.repository_url);
+  const authorAssociation: AuthorAssociation = item.author_association ?? 'NONE';
+  const isMaintainerAuthor = MAINTAINER_ASSOC.has(authorAssociation);
+  const isContributorAuthor = authorAssociation === 'CONTRIBUTOR';
+  const isAssigned = Boolean(item.assignee) || (Array.isArray(item.assignees) && item.assignees.length > 0);
+  const reactionsCount = item.reactions?.total_count ?? 0;
+  const commentsCount = item.comments ?? 0;
+  const labels = item.labels ?? [];
+
+  let score = 0;
+  let hasSevereRedFlag = false;
+  const signals: string[] = [];
+  const redFlags: string[] = [];
+
+  if (isMaintainerAuthor) {
+    score += 35;
+    signals.push('Maintainer');
+  } else if (isContributorAuthor) {
+    score += 15;
+    signals.push('Contributor');
+  }
+
+  let matchedGfi = false;
+  let matchedHelp = false;
+  let matchedGsoc = false;
+  let matchedConfirmed = false;
+  let matchedBug = false;
+  let matchedFeature = false;
+
+  for (const label of labels) {
+    const name = label.name;
+    if (SEVERE_RED_FLAG_RE.test(name)) {
+      hasSevereRedFlag = true;
+      score -= 50;
+      redFlags.push(name);
+      continue;
+    }
+    if (SOFT_RED_FLAG_RE.test(name)) {
+      score -= 20;
+      redFlags.push(name);
+      continue;
+    }
+    if (!matchedGfi && GOOD_FIRST_ISSUE_RE.test(name)) {
+      matchedGfi = true;
+      score += 25;
+      signals.push('Good first issue');
+    } else if (!matchedHelp && HELP_WANTED_RE.test(name)) {
+      matchedHelp = true;
+      score += 25;
+      signals.push('Help wanted');
+    } else if (!matchedGsoc && GSOC_LABEL_RE.test(name)) {
+      matchedGsoc = true;
+      score += 20;
+      signals.push('GSoC');
+    } else if (!matchedConfirmed && CONFIRMED_LABEL_RE.test(name)) {
+      matchedConfirmed = true;
+      score += 18;
+      signals.push('Confirmed');
+    } else if (!matchedBug && BUG_LABEL_RE.test(name)) {
+      matchedBug = true;
+      score += 10;
+      signals.push('Bug');
+    } else if (!matchedFeature && FEATURE_LABEL_RE.test(name)) {
+      matchedFeature = true;
+      score += 6;
+      signals.push('Feature');
+    }
+  }
+
+  if (isAssigned) {
+    score -= 20;
+    redFlags.push('Assigned');
+  } else {
+    score += 12;
+    signals.push('Unassigned');
+  }
+
+  const updatedMs = Date.parse(item.updated_at);
+  const ageDays = Number.isFinite(updatedMs) ? (nowMs - updatedMs) / (1000 * 60 * 60 * 24) : 999;
+  if (ageDays <= 14) {
+    score += 12;
+    signals.push('Active');
+  } else if (ageDays <= 45) {
+    score += 6;
+  } else if (ageDays > 180) {
+    score -= 12;
+    redFlags.push('Inactive');
+  }
+
+  if (reactionsCount >= 5) {
+    score += 8;
+    signals.push('Popular');
+  } else if (reactionsCount >= 2) {
+    score += 4;
+  }
+  if (commentsCount >= 1 && commentsCount <= 8) {
+    score += 4;
+  }
+
+  const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
+  const likelihood: IssueLikelihood =
+    !hasSevereRedFlag && clampedScore >= 55 ? 'high' : clampedScore >= 30 ? 'medium' : 'low';
+
+  return {
+    id: item.id,
+    number: item.number,
+    title: item.title,
+    body: item.body,
+    html_url: item.html_url,
+    repository_url: item.repository_url ?? '',
+    repoFullName,
+    repoOwner,
+    repoName,
+    state: 'open',
+    created_at: item.created_at,
+    updated_at: item.updated_at,
+    closed_at: item.closed_at,
+    comments: commentsCount,
+    labels,
+    user: item.user
+      ? {
+          login: item.user.login,
+          avatar_url: item.user.avatar_url,
+          html_url: item.user.html_url,
+        }
+      : { login: 'ghost', avatar_url: '', html_url: 'https://github.com/ghost' },
+    authorAssociation,
+    isMaintainerAuthor,
+    isContributorAuthor,
+    isAssigned,
+    reactionsCount,
+    score: clampedScore,
+    likelihood,
+    signals,
+    redFlags,
+  };
+}
+
+/**
+ * Fetches recently active open issues for a GitHub org or repo (1-2 Search API calls)
+ * and scores each issue by likelihood of getting a PR merged.
+ */
+export async function fetchOrgActiveIssues(
+  target: string,
+  isRepo: boolean,
+  maxItems: 100 | 200 = 100,
+  onRateLimit?: (info: RateLimitInfo) => void
+): Promise<OrgIssuesResult> {
+  const qualifier = isRepo ? `repo:${target}` : `org:${target}`;
+  const q = `is:issue is:open ${qualifier}`;
+  const pages = maxItems === 200 ? 2 : 1;
+  const collected: RawSearchItem[] = [];
+  let totalOpenFound = 0;
+
+  for (let page = 1; page <= pages; page++) {
+    const res = await ghFetch<RawSearchResponse>(
+      `/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=100&page=${page}`,
+      'search',
+      onRateLimit
+    );
+    totalOpenFound = res.total_count;
+    collected.push(...res.items);
+    if (res.items.length < 100) break;
+  }
+
+  const nowMs = Date.now();
+  const seen = new Set<number>();
+  const scored: ScoredIssue[] = [];
+  const repoSet = new Set<string>();
+
+  for (const item of collected) {
+    if (item.pull_request || seen.has(item.id)) continue;
+    seen.add(item.id);
+    const issue = scoreOrgIssue(item, nowMs);
+    scored.push(issue);
+    repoSet.add(issue.repoFullName);
+  }
+
+  scored.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    return Date.parse(b.updated_at) - Date.parse(a.updated_at);
+  });
+
+  return {
+    target,
+    isRepo,
+    totalOpenFound,
+    scannedCount: scored.length,
+    issues: scored,
+    repos: Array.from(repoSet).sort((a, b) => a.localeCompare(b)),
     scannedAt: new Date().toISOString(),
   };
 }

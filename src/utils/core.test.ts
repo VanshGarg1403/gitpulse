@@ -14,6 +14,7 @@ import {
   extractGsocArchiveEntries,
   isBotLogin,
   parseRepoFullName,
+  scoreOrgIssue,
 } from '../services/github.ts';
 import type { IssueSummary, PullRequestSummary } from '../types/github.ts';
 
@@ -528,5 +529,72 @@ Files:
     const cleaned = cleanMarkdownHtml(raw);
     assert.ok(cleaned.includes('`<details>`'));
     assert.ok(cleaned.includes('<div class="box"><span>keep me</span></div>'));
+  });
+});
+
+describe('scoreOrgIssue', () => {
+  const nowMs = Date.parse('2026-12-24T12:00:00Z');
+
+  it('scores maintainer-authored, unassigned, help-wanted active issues as high', () => {
+    const scored = scoreOrgIssue(
+      {
+        id: 1,
+        number: 101,
+        title: 'Fix login redirect loop',
+        body: 'Steps to reproduce...',
+        html_url: 'https://github.com/org/repo/issues/101',
+        repository_url: 'https://api.github.com/repos/org/repo',
+        state: 'open',
+        author_association: 'MEMBER',
+        created_at: '2026-12-20T00:00:00Z',
+        updated_at: '2026-12-23T00:00:00Z',
+        closed_at: null,
+        comments: 3,
+        labels: [
+          { id: 1, name: 'help wanted', color: '008672', description: null },
+          { id: 2, name: 'bug', color: 'd73a4a', description: null },
+        ],
+        reactions: { total_count: 6 },
+        user: { login: 'maint', avatar_url: '', html_url: '' },
+      },
+      nowMs
+    );
+
+    assert.equal(scored.likelihood, 'high');
+    assert.equal(scored.isMaintainerAuthor, true);
+    assert.equal(scored.isAssigned, false);
+    assert.ok(scored.score >= 80);
+    assert.ok(scored.signals.includes('Maintainer'));
+    assert.ok(scored.signals.includes('Help wanted'));
+    assert.ok(scored.signals.includes('Unassigned'));
+    assert.equal(scored.redFlags.length, 0);
+  });
+
+  it('penalizes assigned, stale, wontfix issues down to low', () => {
+    const scored = scoreOrgIssue(
+      {
+        id: 2,
+        number: 102,
+        title: 'Old declined request',
+        body: null,
+        html_url: 'https://github.com/org/repo/issues/102',
+        repository_url: 'https://api.github.com/repos/org/repo',
+        state: 'open',
+        author_association: 'NONE',
+        assignee: { login: 'someone' },
+        created_at: '2025-01-01T00:00:00Z',
+        updated_at: '2025-02-01T00:00:00Z',
+        closed_at: null,
+        comments: 0,
+        labels: [{ id: 3, name: 'wontfix', color: 'ffffff', description: null }],
+        user: { login: 'random', avatar_url: '', html_url: '' },
+      },
+      nowMs
+    );
+
+    assert.equal(scored.likelihood, 'low');
+    assert.equal(scored.isAssigned, true);
+    assert.ok(scored.redFlags.includes('wontfix'));
+    assert.ok(scored.redFlags.includes('Assigned'));
   });
 });

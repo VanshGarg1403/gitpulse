@@ -247,4 +247,28 @@ export interface LeaderboardResult {
   scannedAt: string;
 }
 
+export type IssueLikelihood = 'high' | 'medium' | 'low';
+
+export interface ScoredIssue extends IssueSummary {
+  authorAssociation: AuthorAssociation;
+  isMaintainerAuthor: boolean;
+  isContributorAuthor: boolean;
+  isAssigned: boolean;
+  reactionsCount: number;
+  score: number;
+  likelihood: IssueLikelihood;
+  signals: string[];
+  redFlags: string[];
+}
+
+export interface OrgIssuesResult {
+  target: string;
+  isRepo: boolean;
+  totalOpenFound: number;
+  scannedCount: number;
+  issues: ScoredIssue[];
+  repos: string[];
+  scannedAt: string;
+}
+
 

@@ -21,6 +21,7 @@ import { IssueCard } from './components/IssueCard';
 import { IssueDetailDrawer } from './components/IssueDetailDrawer';
 import { LeaderboardView } from './components/LeaderboardView';
 import { MaintainersView } from './components/MaintainersView';
+import { OrgIssuesView } from './components/OrgIssuesView';
 import { PrCard } from './components/PrCard';
 import { PrDetailDrawer } from './components/PrDetailDrawer';
 import { StatsBar, type StatusFilter } from './components/StatsBar';
@@ -36,7 +37,7 @@ type SortOption = 'updated' | 'newest' | 'comments' | 'unread';
 type ViewMode = 'list' | 'repos';
 type SectionTab = 'prs' | 'issues';
 type IssueStateFilter = 'all' | 'open' | 'closed';
-type AppMode = 'profiles' | 'maintainers' | 'leaderboard';
+type AppMode = 'profiles' | 'maintainers' | 'leaderboard' | 'issues';
 
 export default function App() {
   const tracker = usePrTracker();
@@ -45,6 +46,7 @@ export default function App() {
   const [appMode, setAppMode] = useState<AppMode>('profiles');
   const [orgTarget, setOrgTarget] = useState('');
   const [leaderboardTarget, setLeaderboardTarget] = useState('');
+  const [issuesTarget, setIssuesTarget] = useState('');
   const [activeSection, setActiveSection] = useState<SectionTab>('prs');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [issueStateFilter, setIssueStateFilter] = useState<IssueStateFilter>('all');
@@ -90,6 +92,11 @@ export default function App() {
     const urlOrg = params.get('org')?.trim();
     const urlUser = params.get('user')?.trim();
     const urlTab = params.get('tab');
+    if (urlMode === 'issues') {
+      setAppMode('issues');
+      if (urlOrg) setIssuesTarget(urlOrg);
+      return;
+    }
     if (urlMode === 'leaderboard' || params.get('repo')) {
       setAppMode('leaderboard');
       const urlRepo = params.get('repo')?.trim() || urlOrg;
@@ -114,6 +121,12 @@ export default function App() {
   // Keep URL synced with active mode/profile/org for shareable links
   useEffect(() => {
     const params = new URLSearchParams();
+    if (appMode === 'issues') {
+      params.set('mode', 'issues');
+      if (issuesTarget) params.set('org', issuesTarget);
+      window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+      return;
+    }
     if (appMode === 'leaderboard') {
       params.set('mode', 'leaderboard');
       if (leaderboardTarget) params.set('repo', leaderboardTarget);
@@ -130,7 +143,7 @@ export default function App() {
     params.set('user', tracker.user.login);
     params.set('tab', activeSection);
     window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
-  }, [appMode, orgTarget, leaderboardTarget, tracker.user, activeSection]);
+  }, [appMode, orgTarget, leaderboardTarget, issuesTarget, tracker.user, activeSection]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -331,6 +344,17 @@ export default function App() {
               >
                 Leaderboard
               </button>
+              <button
+                type="button"
+                onClick={() => setAppMode('issues')}
+                className={`cursor-pointer rounded-md px-2.5 py-1 transition-colors ${
+                  appMode === 'issues'
+                    ? 'bg-amber-500 text-slate-950 shadow-xs'
+                    : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                Issues
+              </button>
             </nav>
           </div>
 
@@ -412,7 +436,16 @@ export default function App() {
       </header>
 
       <main id="main-content" className="mx-auto max-w-6xl space-y-4 px-4 py-6 sm:px-6">
-        {appMode === 'leaderboard' ? (
+        {appMode === 'issues' ? (
+          <OrgIssuesView
+            initialTarget={issuesTarget}
+            hasToken={Boolean(ghToken)}
+            onRateLimit={tracker.handleRateLimit}
+            onOpenTokenModal={() => setTokenModalOpen(true)}
+            onTargetChange={setIssuesTarget}
+            onSelectIssue={setSelectedIssue}
+          />
+        ) : appMode === 'leaderboard' ? (
           <LeaderboardView
             initialTarget={leaderboardTarget}
             defaultHighlightUser={tracker.user?.login ?? ''}
