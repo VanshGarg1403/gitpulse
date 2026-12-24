@@ -7,11 +7,16 @@ import {
   Loader2,
   MessageSquare,
   Search,
+  ShieldCheck,
   Sparkles,
   ThumbsUp,
 } from 'lucide-react';
 import { type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchOrgActiveIssues, GitHubApiError } from '../services/github';
+import {
+  fetchOrgActiveIssues,
+  GitHubApiError,
+  verifyIssuesLinkedPrs,
+} from '../services/github';
 import type { IssueSummary, OrgIssuesResult, RateLimitInfo, ScoredIssue } from '../types/github';
 import { getContrastText, normalizeOrgOrRepo, timeAgo } from '../utils/format';
 import { handleSpotlightMove } from '../utils/spotlight';
@@ -40,6 +45,9 @@ export function OrgIssuesView({
   const [input, setInput] = useState(initialTarget);
   const [maxItems, setMaxItems] = useState<100 | 200>(100);
   const [loading, setLoading] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyProgress, setVerifyProgress] = useState<{ done: number; total: number } | null>(null);
+  const [verifyNote, setVerifyNote] = useState<string | null>(null);
   const [error, setError] = useState<GitHubApiError | Error | null>(null);
   const [result, setResult] = useState<OrgIssuesResult | null>(null);
 
@@ -53,6 +61,41 @@ export function OrgIssuesView({
   const [hideWithOpenPr, setHideWithOpenPr] = useState(true);
   const autoRanRef = useRef(false);
 
+  const applyVerifyResult = (base: OrgIssuesResult, updated: Map<number, ScoredIssue>): OrgIssuesResult => {
+    const nextIssues = base.issues
+      .map((issue) => updated.get(issue.id) ?? issue)
+      .sort((a, b) => b.score - a.score || Date.parse(b.updated_at) - Date.parse(a.updated_at));
+    const devCheckedCount = nextIssues.filter((i) => i.devChecked).length;
+    return { ...base, issues: nextIssues, devCheckedCount };
+  };
+
+  const runVerifyLinkedPrs = async (baseResult: OrgIssuesResult, limit?: number) => {
+    const unchecked = baseResult.issues.filter((i) => !i.devChecked && i.linkedOpenPrs.length === 0);
+    const batch = typeof limit === 'number' ? unchecked.slice(0, limit) : unchecked;
+    if (batch.length === 0) return;
+
+    setVerifying(true);
+    setVerifyNote(null);
+    setVerifyProgress({ done: 0, total: batch.length });
+
+    try {
+      const { updated, stoppedByRateLimit } = await verifyIssuesLinkedPrs(
+        batch,
+        onRateLimit,
+        (done, total) => setVerifyProgress({ done, total })
+      );
+      if (updated.size > 0) {
+        setResult((prev) => (prev && prev.target === baseResult.target ? applyVerifyResult(prev, updated) : prev));
+      }
+      if (stoppedByRateLimit) {
+        setVerifyNote('Paused Dev-tab PR check after hitting GitHub Core API rate limit.');
+      }
+    } finally {
+      setVerifying(false);
+      setVerifyProgress(null);
+    }
+  };
+
   const runScan = async (raw: string, limit: 100 | 200 = maxItems) => {
     const parsed = normalizeOrgOrRepo(raw);
     if (!parsed) {
@@ -64,6 +107,7 @@ export function OrgIssuesView({
 
     setLoading(true);
     setError(null);
+    setVerifyNote(null);
     setRepoFilter('all');
     onTargetChange(parsed.value);
 
@@ -71,9 +115,13 @@ export function OrgIssuesView({
       const res = await fetchOrgActiveIssues(parsed.value, parsed.isRepo, limit, onRateLimit);
       setResult(res);
       setInput(parsed.value);
+      setLoading(false);
+      // Automatically verify the top 25 unchecked candidates via GitHub's timeline API when a token is active.
+      if (hasToken) {
+        void runVerifyLinkedPrs(res, 25);
+      }
     } catch (err) {
       setError(err instanceof Error ? err : new Error('Failed to load active org issues.'));
-    } finally {
       setLoading(false);
     }
   };
@@ -350,6 +398,26 @@ export function OrgIssuesView({
                 onToggle={() => setUnassignedOnly((v) => !v)}
                 label="Unassigned only"
               />
+              {result.issues.some((i) => !i.devChecked && i.linkedOpenPrs.length === 0) && (
+                <button
+                  type="button"
+                  disabled={verifying}
+                  onClick={() => void runVerifyLinkedPrs(result, hasToken ? undefined : 15)}
+                  title="Checks each issue's GitHub timeline (Development sidebar) to catch linked open PRs outside the Search window"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/12 px-2.5 py-1 font-medium text-accent transition hover:bg-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {verifying ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="h-3 w-3" />
+                  )}
+                  {verifying && verifyProgress
+                    ? `Checking Dev tab ${verifyProgress.done}/${verifyProgress.total}…`
+                    : hasToken
+                      ? 'Verify all linked PRs'
+                      : 'Verify top 15 linked PRs'}
+                </button>
+              )}
               <span className="ml-auto text-[11px] text-fg-subtle">
                 Showing {filteredIssues.length} of {result.scannedCount} issues
                 {result.openPrsChecked > 0
@@ -358,8 +426,14 @@ export function OrgIssuesView({
                 {result.totalOpenPrsFound > result.openPrsChecked
                   ? ` of ${result.totalOpenPrsFound.toLocaleString()}`
                   : ''}
+                {(result.devCheckedCount ?? 0) > 0
+                  ? ` · dev-checked ${result.devCheckedCount}`
+                  : ''}
               </span>
             </div>
+            {verifyNote && (
+              <p className="w-full text-[11px] text-issue">{verifyNote}</p>
+            )}
           </div>
 
           {/* Issue cards */}
@@ -515,6 +589,16 @@ function ScoredIssueCard({ issue, onSelect }: { issue: ScoredIssue; onSelect: ()
                     {sig}
                   </span>
                 ))}
+
+              {issue.devChecked && issue.linkedOpenPrs.length === 0 && (
+                <span
+                  title="Verified against GitHub issue timeline (no open linked PR found)"
+                  className="inline-flex items-center gap-0.5 rounded-md border border-accent/30 bg-accent/10 px-1.5 py-0.2 text-[10px] font-medium text-accent"
+                >
+                  <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
+                  Verified
+                </span>
+              )}
 
               {issue.redFlags
                 .filter((flag) => flag !== 'Has open PR')

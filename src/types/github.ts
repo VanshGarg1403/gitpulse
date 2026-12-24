@@ -264,6 +264,7 @@ export interface ScoredIssue extends IssueSummary {
   isAssigned: boolean;
   reactionsCount: number;
   linkedOpenPrs: LinkedPrRef[];
+  devChecked?: boolean;
   score: number;
   likelihood: IssueLikelihood;
   signals: string[];
@@ -277,6 +278,7 @@ export interface OrgIssuesResult {
   scannedCount: number;
   openPrsChecked: number;
   totalOpenPrsFound: number;
+  devCheckedCount?: number;
   issues: ScoredIssue[];
   repos: string[];
   scannedAt: string;

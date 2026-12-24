@@ -12,6 +12,7 @@ import {
   encodeRepoPath,
   extractAffiliatedFromReadme,
   extractGsocArchiveEntries,
+  extractOpenPrRefsFromTimeline,
   extractReferencedIssueKeys,
   isBotLogin,
   parseRepoFullName,
@@ -644,5 +645,55 @@ describe('scoreOrgIssue', () => {
       keys.sort(),
       ['foo/bar#99', 'org/repo#123', 'org/repo#456', 'other/proj#78'].sort()
     );
+  });
+
+  it('extracts open linked PRs from GitHub timeline cross-referenced events', () => {
+    const refs = extractOpenPrRefsFromTimeline(
+      [
+        {
+          event: 'cross-referenced',
+          source: {
+            issue: {
+              number: 88,
+              title: 'Draft fix for sidebar link',
+              html_url: 'https://github.com/org/repo/pull/88',
+              state: 'open',
+              pull_request: {},
+              user: { login: 'dev1' },
+              repository: { full_name: 'org/repo' },
+            },
+          },
+        },
+        {
+          event: 'cross-referenced',
+          source: {
+            issue: {
+              number: 77,
+              title: 'Closed abandoned PR',
+              html_url: 'https://github.com/org/repo/pull/77',
+              state: 'closed',
+              pull_request: {},
+              user: { login: 'dev2' },
+            },
+          },
+        },
+        {
+          event: 'cross-referenced',
+          source: {
+            issue: {
+              number: 66,
+              title: 'Related issue (not a PR)',
+              html_url: 'https://github.com/org/repo/issues/66',
+              state: 'open',
+              user: { login: 'dev3' },
+            },
+          },
+        },
+      ],
+      'org/repo'
+    );
+    assert.equal(refs.length, 1);
+    assert.equal(refs[0].number, 88);
+    assert.equal(refs[0].authorLogin, 'dev1');
   });
 });

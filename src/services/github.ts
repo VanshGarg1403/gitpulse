@@ -1861,3 +1861,135 @@ export async function fetchOrgActiveIssues(
     scannedAt: new Date().toISOString(),
   };
 }
+
+export interface RawTimelineEvent {
+  event?: string;
+  source?: {
+    type?: string;
+    issue?: {
+      number?: number;
+      title?: string;
+      html_url?: string;
+      state?: string;
+      pull_request?: unknown;
+      user?: { login?: string } | null;
+      repository?: { full_name?: string };
+    };
+  };
+}
+
+/**
+ * Extracts open PR references from GitHub issue timeline `cross-referenced` events.
+ * Catches PRs linked in GitHub's Development sidebar and older PRs outside the Search window.
+ */
+export function extractOpenPrRefsFromTimeline(
+  events: RawTimelineEvent[],
+  fallbackRepoFullName: string
+): LinkedPrRef[] {
+  const refs: LinkedPrRef[] = [];
+  const seen = new Set<string>();
+
+  for (const ev of events) {
+    if (ev.event !== 'cross-referenced') continue;
+    const src = ev.source?.issue;
+    if (!src || !src.pull_request || src.state !== 'open' || !src.number || !src.html_url) {
+      continue;
+    }
+    const repoFullName = src.repository?.full_name ?? fallbackRepoFullName;
+    const key = `${repoFullName.toLowerCase()}#${src.number}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    refs.push({
+      number: src.number,
+      title: src.title ?? `PR #${src.number}`,
+      html_url: src.html_url,
+      authorLogin: src.user?.login ?? 'ghost',
+      repoFullName,
+    });
+  }
+
+  return refs;
+}
+
+/**
+ * Verifies issues directly against GitHub's issue timeline API (1 Core call per issue)
+ * to catch linked open PRs from the Development sidebar or older open PRs.
+ */
+export async function verifyIssuesLinkedPrs(
+  issues: ScoredIssue[],
+  onRateLimit?: (info: RateLimitInfo) => void,
+  onProgress?: (done: number, total: number) => void
+): Promise<{ updated: Map<number, ScoredIssue>; stoppedByRateLimit: boolean }> {
+  const updated = new Map<number, ScoredIssue>();
+  const targets = issues.filter((i) => !i.devChecked);
+  const total = targets.length;
+  if (total === 0) return { updated, stoppedByRateLimit: false };
+
+  let cursor = 0;
+  let done = 0;
+  let stoppedByRateLimit = false;
+  const concurrency = 5;
+
+  const worker = async () => {
+    while (cursor < total && !stoppedByRateLimit) {
+      const idx = cursor++;
+      const issue = targets[idx];
+      try {
+        const events = await ghFetch<RawTimelineEvent[]>(
+          `/repos/${encodeRepoPath(issue.repoFullName)}/issues/${issue.number}/timeline?per_page=100`,
+          'core',
+          onRateLimit
+        );
+        const timelinePrs = extractOpenPrRefsFromTimeline(events, issue.repoFullName);
+        const mergedPrs: LinkedPrRef[] = [...issue.linkedOpenPrs];
+        for (const pr of timelinePrs) {
+          if (
+            !mergedPrs.some(
+              (existing) =>
+                existing.number === pr.number &&
+                existing.repoFullName.toLowerCase() === pr.repoFullName.toLowerCase()
+            )
+          ) {
+            mergedPrs.push(pr);
+          }
+        }
+
+        const hadOpenPr = issue.redFlags.includes('Has open PR');
+        const hasOpenPr = mergedPrs.length > 0;
+        const nextRedFlags = hasOpenPr
+          ? hadOpenPr
+            ? issue.redFlags
+            : [...issue.redFlags, 'Has open PR']
+          : issue.redFlags;
+        const nextScore =
+          !hadOpenPr && hasOpenPr ? Math.max(0, issue.score - 35) : issue.score;
+        const nextLikelihood: IssueLikelihood = hasOpenPr
+          ? nextScore >= 30
+            ? 'medium'
+            : 'low'
+          : issue.likelihood;
+
+        updated.set(issue.id, {
+          ...issue,
+          linkedOpenPrs: mergedPrs,
+          devChecked: true,
+          redFlags: nextRedFlags,
+          score: nextScore,
+          likelihood: nextLikelihood,
+        });
+      } catch (err) {
+        if (err instanceof GitHubApiError && err.isRateLimit) {
+          stoppedByRateLimit = true;
+          break;
+        }
+        // Leave issue unmarked on transient error so user can retry.
+      } finally {
+        done++;
+        onProgress?.(done, total);
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()));
+  return { updated, stoppedByRateLimit };
+}
