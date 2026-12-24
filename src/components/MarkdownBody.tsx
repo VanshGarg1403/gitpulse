@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { cleanMarkdownHtml } from '../utils/markdown';
 
 interface MarkdownBodyProps {
   text: string;
@@ -97,7 +98,11 @@ function renderInline(line: string, keyPrefix: string): ReactNode[] {
  * Supports fenced code blocks, headings, blockquotes, task/bullet/ordered lists, and paragraphs.
  */
 export function MarkdownBody({ text, className = '' }: MarkdownBodyProps) {
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const cleaned = cleanMarkdownHtml(text);
+  if (!cleaned) {
+    return null;
+  }
+  const lines = cleaned.split('\n');
   const blocks: ReactNode[] = [];
   let i = 0;
 
@@ -130,8 +135,8 @@ export function MarkdownBody({ text, className = '' }: MarkdownBodyProps) {
       continue;
     }
 
-    // Heading (# .. ####)
-    const headingMatch = line.match(/^(#{1,4})\s+(.*)$/);
+    // Heading (# .. ######)
+    const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
     if (headingMatch) {
       const level = headingMatch[1].length;
       const cls =
@@ -224,7 +229,7 @@ export function MarkdownBody({ text, className = '' }: MarkdownBodyProps) {
       i < lines.length &&
       lines[i].trim() !== '' &&
       !lines[i].trimStart().startsWith('```') &&
-      !/^(#{1,4})\s+/.test(lines[i]) &&
+      !/^(#{1,6})\s+/.test(lines[i]) &&
       !lines[i].startsWith('>') &&
       !/^\s*[-*]\s+/.test(lines[i]) &&
       !/^\s*\d+\.\s+/.test(lines[i])

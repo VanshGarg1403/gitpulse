@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { getContrastText, normalizeGitHubUsername, normalizeOrgOrRepo } from './format.ts';
+import { cleanMarkdownHtml } from './markdown.ts';
 import { dedupeEvents, diffIssues, diffPullRequests, mergeById } from './storage.ts';
 import {
   aggregateContributors,
@@ -469,5 +470,63 @@ describe('leaderboard', () => {
     );
     assert.equal(matched.isPrevGsoc, true);
     assert.ok(matched.evidence.some((e) => e.includes('2026_Ansh_Jindal.md')));
+  });
+});
+
+describe('cleanMarkdownHtml', () => {
+  it('strips HTML comments, details/summary/dl/dd tags, and orphan closing tags', () => {
+    const raw = `</details>
+<summary>Source excerpt: Add # frozen_string_literal: true as the first line of new library files.</summary>
+<dl>
+<dd>
+<br>
+
+CodeRabbit inference engine (AGENTS.md)
+
+Files:
+- modules/auxiliary/admin/ldap/vmware_vcenter_vmdir_auth_bypass.rb
+</dd>
+</dl>
+</details>
+</h6>
+<!-- This is an auto-generated comment by CodeRabbit for review status -->
+<!-- coderabbit-review-publication v1 -->`;
+
+    const cleaned = cleanMarkdownHtml(raw);
+    assert.ok(!cleaned.includes('<!--'));
+    assert.ok(!cleaned.includes('<details'));
+    assert.ok(!cleaned.includes('</details>'));
+    assert.ok(!cleaned.includes('<summary>'));
+    assert.ok(!cleaned.includes('<dl>'));
+    assert.ok(!cleaned.includes('<dd>'));
+    assert.ok(!cleaned.includes('<br>'));
+    assert.ok(!cleaned.includes('</h6>'));
+    assert.ok(cleaned.includes('**Source excerpt: Add # frozen_string_literal: true as the first line of new library files.**'));
+    assert.ok(cleaned.includes('CodeRabbit inference engine (AGENTS.md)'));
+    assert.ok(cleaned.includes('- modules/auxiliary/admin/ldap/vmware_vcenter_vmdir_auth_bypass.rb'));
+  });
+
+  it('converts linked picture/img badges into clean markdown links', () => {
+    const raw = `<!-- coderabbit-ai-generated:v1 -->
+<a href="https://app.coderabbit.ai/change-stack/rapid7/metasploit-framework/pull/22460?scope=ghh&amp;cs_source=review_comment"><picture><source media="(prefers-color-scheme: dark)" srcset="https://example.com/dark.svg"><img src="https://example.com/light.svg" alt="Explain Change ->" height="32"></picture></a>
+<!-- review_stack_entry_end -->`;
+
+    const cleaned = cleanMarkdownHtml(raw);
+    assert.ok(!cleaned.includes('<a '));
+    assert.ok(!cleaned.includes('<picture>'));
+    assert.ok(!cleaned.includes('<source'));
+    assert.ok(!cleaned.includes('<img'));
+    assert.ok(!cleaned.includes('<!--'));
+    assert.equal(
+      cleaned,
+      '[Explain Change ->](https://app.coderabbit.ai/change-stack/rapid7/metasploit-framework/pull/22460?scope=ghh&cs_source=review_comment)'
+    );
+  });
+
+  it('preserves HTML inside fenced and inline code blocks', () => {
+    const raw = 'Use `<details>` in markdown.\n\n```html\n<div class="box"><span>keep me</span></div>\n```';
+    const cleaned = cleanMarkdownHtml(raw);
+    assert.ok(cleaned.includes('`<details>`'));
+    assert.ok(cleaned.includes('<div class="box"><span>keep me</span></div>'));
   });
 });
