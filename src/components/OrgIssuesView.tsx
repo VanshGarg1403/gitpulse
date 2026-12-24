@@ -2,6 +2,7 @@ import {
   CircleDot,
   ExternalLink,
   FolderGit2,
+  GitPullRequest,
   KeyRound,
   Loader2,
   MessageSquare,
@@ -49,6 +50,7 @@ export function OrgIssuesView({
   const [maintainerOnly, setMaintainerOnly] = useState(false);
   const [goodFirstOnly, setGoodFirstOnly] = useState(false);
   const [unassignedOnly, setUnassignedOnly] = useState(false);
+  const [hideWithOpenPr, setHideWithOpenPr] = useState(true);
   const autoRanRef = useRef(false);
 
   const runScan = async (raw: string, limit: 100 | 200 = maxItems) => {
@@ -89,20 +91,18 @@ export function OrgIssuesView({
   };
 
   const summary = useMemo(() => {
-    if (!result) return { high: 0, maintainer: 0, unassigned: 0, gfiOrHelp: 0 };
+    if (!result) return { high: 0, maintainer: 0, noOpenPr: 0, withOpenPr: 0 };
     let high = 0;
     let maintainer = 0;
-    let unassigned = 0;
-    let gfiOrHelp = 0;
+    let noOpenPr = 0;
+    let withOpenPr = 0;
     for (const issue of result.issues) {
       if (issue.likelihood === 'high') high++;
       if (issue.isMaintainerAuthor) maintainer++;
-      if (!issue.isAssigned) unassigned++;
-      if (issue.signals.includes('Good first issue') || issue.signals.includes('Help wanted')) {
-        gfiOrHelp++;
-      }
+      if (issue.linkedOpenPrs.length > 0) withOpenPr++;
+      else noOpenPr++;
     }
-    return { high, maintainer, unassigned, gfiOrHelp };
+    return { high, maintainer, noOpenPr, withOpenPr };
   }, [result]);
 
   const filteredIssues = useMemo(() => {
@@ -110,6 +110,7 @@ export function OrgIssuesView({
     const q = searchQuery.trim().toLowerCase();
     const list = result.issues.filter((issue) => {
       if (repoFilter !== 'all' && issue.repoFullName !== repoFilter) return false;
+      if (hideWithOpenPr && issue.linkedOpenPrs.length > 0) return false;
       if (highOnly && issue.likelihood !== 'high') return false;
       if (maintainerOnly && !issue.isMaintainerAuthor) return false;
       if (unassignedOnly && issue.isAssigned) return false;
@@ -147,7 +148,17 @@ export function OrgIssuesView({
       );
     }
     return sorted;
-  }, [result, repoFilter, highOnly, maintainerOnly, goodFirstOnly, unassignedOnly, searchQuery, sortBy]);
+  }, [
+    result,
+    repoFilter,
+    hideWithOpenPr,
+    highOnly,
+    maintainerOnly,
+    goodFirstOnly,
+    unassignedOnly,
+    searchQuery,
+    sortBy,
+  ]);
 
   const isRateLimit = error instanceof GitHubApiError && error.isRateLimit;
   const isAuthError = error instanceof GitHubApiError && error.isAuthError;
@@ -177,8 +188,8 @@ export function OrgIssuesView({
           </h2>
           <p className="mt-2 max-w-2xl text-sm text-fg-muted">
             Enter a GitHub organization or <code className="font-mono text-fg">owner/repo</code> to
-            rank active open issues from maintainers and contributors using labels, assignment,
-            activity, and red-flag checks — just 1–2 Search API calls.
+            rank active open issues from maintainers and contributors, cross-checked against open
+            PRs so issues someone already started are filtered out.
           </p>
 
           <form onSubmit={handleSubmit} className="mt-5 flex flex-wrap items-center gap-2.5">
@@ -205,8 +216,8 @@ export function OrgIssuesView({
               onChange={(e) => setMaxItems(Number(e.target.value) as 100 | 200)}
               className="h-11 cursor-pointer rounded-xl border border-border bg-canvas/90 px-3 text-xs font-medium text-fg focus:border-issue focus:outline-none"
             >
-              <option value={100}>Latest 100 issues (1 call)</option>
-              <option value={200}>Latest 200 issues (2 calls)</option>
+              <option value={100}>Latest 100 issues (2 calls)</option>
+              <option value={200}>Latest 200 issues (4 calls)</option>
             </select>
 
             <button
@@ -269,9 +280,9 @@ export function OrgIssuesView({
           {/* Summary strip */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <SummaryCard label="High chance" value={summary.high} tone="text-emerald-400" />
+            <SummaryCard label="No open PR found" value={summary.noOpenPr} tone="text-accent" />
             <SummaryCard label="Maintainer-authored" value={summary.maintainer} tone="text-pr-merged" />
-            <SummaryCard label="Unassigned" value={summary.unassigned} tone="text-accent" />
-            <SummaryCard label="GFI / Help wanted" value={summary.gfiOrHelp} tone="text-issue" />
+            <SummaryCard label="Has open PR" value={summary.withOpenPr} tone="text-pr-closed" />
           </div>
 
           {/* Filter & sort bar */}
@@ -318,6 +329,11 @@ export function OrgIssuesView({
             </select>
 
             <div className="flex w-full flex-wrap items-center gap-2 pt-1 text-xs">
+              <FilterToggle
+                checked={hideWithOpenPr}
+                onToggle={() => setHideWithOpenPr((v) => !v)}
+                label={`Hide with open PR (${summary.withOpenPr})`}
+              />
               <FilterToggle checked={highOnly} onToggle={() => setHighOnly((v) => !v)} label="High chance only" />
               <FilterToggle
                 checked={maintainerOnly}
@@ -335,9 +351,12 @@ export function OrgIssuesView({
                 label="Unassigned only"
               />
               <span className="ml-auto text-[11px] text-fg-subtle">
-                Showing {filteredIssues.length} of {result.scannedCount} scanned
-                {result.totalOpenFound > result.scannedCount
-                  ? ` (${result.totalOpenFound.toLocaleString()} open total)`
+                Showing {filteredIssues.length} of {result.scannedCount} issues
+                {result.openPrsChecked > 0
+                  ? ` · checked ${result.openPrsChecked} open PRs`
+                  : ' · open PR check skipped (rate limit)'}
+                {result.totalOpenPrsFound > result.openPrsChecked
+                  ? ` of ${result.totalOpenPrsFound.toLocaleString()}`
                   : ''}
               </span>
             </div>
@@ -497,13 +516,30 @@ function ScoredIssueCard({ issue, onSelect }: { issue: ScoredIssue; onSelect: ()
                   </span>
                 ))}
 
-              {issue.redFlags.map((flag) => (
-                <span
-                  key={flag}
-                  className="rounded-md border border-pr-closed/30 bg-pr-closed/10 px-1.5 py-0.2 text-[10px] font-medium text-pr-closed"
+              {issue.redFlags
+                .filter((flag) => flag !== 'Has open PR')
+                .map((flag) => (
+                  <span
+                    key={flag}
+                    className="rounded-md border border-pr-closed/30 bg-pr-closed/10 px-1.5 py-0.2 text-[10px] font-medium text-pr-closed"
+                  >
+                    {flag}
+                  </span>
+                ))}
+
+              {issue.linkedOpenPrs.map((pr) => (
+                <a
+                  key={`${pr.repoFullName}#${pr.number}`}
+                  href={pr.html_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  title={`Open PR by @${pr.authorLogin}: ${pr.title}`}
+                  className="inline-flex items-center gap-1 rounded-md border border-pr-closed/40 bg-pr-closed/15 px-1.5 py-0.2 font-mono text-[10px] font-semibold text-pr-closed hover:bg-pr-closed/25"
                 >
-                  {flag}
-                </span>
+                  <GitPullRequest className="h-2.5 w-2.5" aria-hidden="true" />
+                  PR #{pr.number}
+                </a>
               ))}
             </div>
           </div>

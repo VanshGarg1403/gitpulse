@@ -12,6 +12,7 @@ import {
   encodeRepoPath,
   extractAffiliatedFromReadme,
   extractGsocArchiveEntries,
+  extractReferencedIssueKeys,
   isBotLogin,
   parseRepoFullName,
   scoreOrgIssue,
@@ -596,5 +597,52 @@ describe('scoreOrgIssue', () => {
     assert.equal(scored.isAssigned, true);
     assert.ok(scored.redFlags.includes('wontfix'));
     assert.ok(scored.redFlags.includes('Assigned'));
+  });
+
+  it('penalizes and caps issues that already have a linked open PR', () => {
+    const scored = scoreOrgIssue(
+      {
+        id: 3,
+        number: 103,
+        title: 'Already being worked on',
+        body: null,
+        html_url: 'https://github.com/org/repo/issues/103',
+        repository_url: 'https://api.github.com/repos/org/repo',
+        state: 'open',
+        author_association: 'MEMBER',
+        created_at: '2026-12-20T00:00:00Z',
+        updated_at: '2026-12-23T00:00:00Z',
+        closed_at: null,
+        comments: 2,
+        labels: [{ id: 1, name: 'help wanted', color: '008672', description: null }],
+        user: { login: 'maint', avatar_url: '', html_url: '' },
+      },
+      nowMs,
+      [
+        {
+          number: 555,
+          title: 'Fixes #103',
+          html_url: 'https://github.com/org/repo/pull/555',
+          authorLogin: 'alice',
+          repoFullName: 'org/repo',
+        },
+      ]
+    );
+
+    assert.notEqual(scored.likelihood, 'high');
+    assert.equal(scored.linkedOpenPrs.length, 1);
+    assert.ok(scored.redFlags.includes('Has open PR'));
+  });
+
+  it('extracts issue references from PR title/body while ignoring code blocks and hex colors', () => {
+    const keys = extractReferencedIssueKeys(
+      'org/repo',
+      'fix: resolve login crash (#123)',
+      'Fixes #456, also see other/proj#78 and https://github.com/foo/bar/issues/99.\nColor #ff00aa.\n```\nFixes #999\n```'
+    );
+    assert.deepEqual(
+      keys.sort(),
+      ['foo/bar#99', 'org/repo#123', 'org/repo#456', 'other/proj#78'].sort()
+    );
   });
 });

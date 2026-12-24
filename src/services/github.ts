@@ -6,6 +6,7 @@ import type {
   IssueLikelihood,
   IssueSummary,
   LeaderboardResult,
+  LinkedPrRef,
   MaintainerEntry,
   MergedPrRef,
   OrgIssuesResult,
@@ -1576,7 +1577,42 @@ const SOFT_RED_FLAG_RE =
 
 const MAINTAINER_ASSOC = new Set<AuthorAssociation>(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
-export function scoreOrgIssue(item: RawSearchItem, nowMs = Date.now()): ScoredIssue {
+export function extractReferencedIssueKeys(
+  prRepoFullName: string,
+  title: string,
+  body: string | null
+): string[] {
+  const keys = new Set<string>();
+  const cleanedBody = (body ?? '').replace(/```[\s\S]*?(?:```|$)/g, ' ');
+  const text = `${title}\n${cleanedBody}`;
+
+  // Full GitHub issue URLs: https://github.com/owner/repo/issues/123
+  const urlRe = /github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/([1-9]\d{0,6})\b/gi;
+  for (const m of text.matchAll(urlRe)) {
+    keys.add(`${m[1].toLowerCase()}#${m[2]}`);
+  }
+
+  // Cross-repo shorthand: owner/repo#123
+  const crossRe = /(?:^|[\s([:,;])([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#([1-9]\d{0,6})\b/g;
+  for (const m of text.matchAll(crossRe)) {
+    keys.add(`${m[1].toLowerCase()}#${m[2]}`);
+  }
+
+  // Same-repo shorthand: #123 (skip word/slash-prefixed refs like owner/repo#123 or color hex)
+  const localRepo = prRepoFullName.toLowerCase();
+  const localRe = /(?:^|[\s([:,;])#([1-9]\d{0,5})(?![0-9A-Za-z_])/g;
+  for (const m of text.matchAll(localRe)) {
+    keys.add(`${localRepo}#${m[1]}`);
+  }
+
+  return Array.from(keys);
+}
+
+export function scoreOrgIssue(
+  item: RawSearchItem,
+  nowMs = Date.now(),
+  linkedOpenPrs: LinkedPrRef[] = []
+): ScoredIssue {
   const { repoFullName, repoOwner, repoName } = parseRepoFullName(item.repository_url);
   const authorAssociation: AuthorAssociation = item.author_association ?? 'NONE';
   const isMaintainerAuthor = MAINTAINER_ASSOC.has(authorAssociation);
@@ -1676,6 +1712,12 @@ export function scoreOrgIssue(item: RawSearchItem, nowMs = Date.now()): ScoredIs
     score += 4;
   }
 
+  if (linkedOpenPrs.length > 0) {
+    hasSevereRedFlag = true;
+    score -= 35;
+    redFlags.push('Has open PR');
+  }
+
   const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
   const likelihood: IssueLikelihood =
     !hasSevereRedFlag && clampedScore >= 55 ? 'high' : clampedScore >= 30 ? 'medium' : 'low';
@@ -1708,6 +1750,7 @@ export function scoreOrgIssue(item: RawSearchItem, nowMs = Date.now()): ScoredIs
     isContributorAuthor,
     isAssigned,
     reactionsCount,
+    linkedOpenPrs,
     score: clampedScore,
     likelihood,
     signals,
@@ -1716,8 +1759,8 @@ export function scoreOrgIssue(item: RawSearchItem, nowMs = Date.now()): ScoredIs
 }
 
 /**
- * Fetches recently active open issues for a GitHub org or repo (1-2 Search API calls)
- * and scores each issue by likelihood of getting a PR merged.
+ * Fetches recently active open issues for a GitHub org or repo and cross-references
+ * recent open PRs (to detect issues that already have an open PR targeting them).
  */
 export async function fetchOrgActiveIssues(
   target: string,
@@ -1726,20 +1769,64 @@ export async function fetchOrgActiveIssues(
   onRateLimit?: (info: RateLimitInfo) => void
 ): Promise<OrgIssuesResult> {
   const qualifier = isRepo ? `repo:${target}` : `org:${target}`;
-  const q = `is:issue is:open ${qualifier}`;
+  const issuesQuery = `is:issue is:open ${qualifier}`;
+  const prsQuery = `is:pr is:open ${qualifier}`;
   const pages = maxItems === 200 ? 2 : 1;
+
   const collected: RawSearchItem[] = [];
   let totalOpenFound = 0;
 
   for (let page = 1; page <= pages; page++) {
     const res = await ghFetch<RawSearchResponse>(
-      `/search/issues?q=${encodeURIComponent(q)}&sort=updated&order=desc&per_page=100&page=${page}`,
+      `/search/issues?q=${encodeURIComponent(issuesQuery)}&sort=updated&order=desc&per_page=100&page=${page}`,
       'search',
       onRateLimit
     );
     totalOpenFound = res.total_count;
     collected.push(...res.items);
     if (res.items.length < 100) break;
+  }
+
+  // Cross-reference recent open PRs so issues that already have an active PR are flagged/hidden.
+  const prRefMap = new Map<string, LinkedPrRef[]>();
+  let openPrsChecked = 0;
+  let totalOpenPrsFound = 0;
+
+  for (let page = 1; page <= pages; page++) {
+    try {
+      const prRes = await ghFetch<RawSearchResponse>(
+        `/search/issues?q=${encodeURIComponent(prsQuery)}&sort=updated&order=desc&per_page=100&page=${page}`,
+        'search',
+        onRateLimit
+      );
+      totalOpenPrsFound = prRes.total_count;
+      openPrsChecked += prRes.items.length;
+
+      for (const pr of prRes.items) {
+        const { repoFullName } = parseRepoFullName(pr.repository_url);
+        const ref: LinkedPrRef = {
+          number: pr.number,
+          title: pr.title,
+          html_url: pr.html_url,
+          authorLogin: pr.user?.login ?? 'ghost',
+          repoFullName,
+        };
+        const keys = extractReferencedIssueKeys(repoFullName, pr.title, pr.body);
+        for (const key of keys) {
+          const existing = prRefMap.get(key) ?? [];
+          if (!existing.some((e) => e.number === ref.number && e.repoFullName === ref.repoFullName)) {
+            existing.push(ref);
+            prRefMap.set(key, existing);
+          }
+        }
+      }
+
+      if (prRes.items.length < 100) break;
+    } catch (err) {
+      // If we hit the Search rate limit on the PR cross-check, still return scored issues.
+      if (err instanceof GitHubApiError && err.isRateLimit) break;
+      throw err;
+    }
   }
 
   const nowMs = Date.now();
@@ -1750,7 +1837,9 @@ export async function fetchOrgActiveIssues(
   for (const item of collected) {
     if (item.pull_request || seen.has(item.id)) continue;
     seen.add(item.id);
-    const issue = scoreOrgIssue(item, nowMs);
+    const { repoFullName } = parseRepoFullName(item.repository_url);
+    const linked = prRefMap.get(`${repoFullName.toLowerCase()}#${item.number}`) ?? [];
+    const issue = scoreOrgIssue(item, nowMs, linked);
     scored.push(issue);
     repoSet.add(issue.repoFullName);
   }
@@ -1765,6 +1854,8 @@ export async function fetchOrgActiveIssues(
     isRepo,
     totalOpenFound,
     scannedCount: scored.length,
+    openPrsChecked,
+    totalOpenPrsFound,
     issues: scored,
     repos: Array.from(repoSet).sort((a, b) => a.localeCompare(b)),
     scannedAt: new Date().toISOString(),

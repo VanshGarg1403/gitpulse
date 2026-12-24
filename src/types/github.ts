@@ -249,12 +249,21 @@ export interface LeaderboardResult {
 
 export type IssueLikelihood = 'high' | 'medium' | 'low';
 
+export interface LinkedPrRef {
+  number: number;
+  title: string;
+  html_url: string;
+  authorLogin: string;
+  repoFullName: string;
+}
+
 export interface ScoredIssue extends IssueSummary {
   authorAssociation: AuthorAssociation;
   isMaintainerAuthor: boolean;
   isContributorAuthor: boolean;
   isAssigned: boolean;
   reactionsCount: number;
+  linkedOpenPrs: LinkedPrRef[];
   score: number;
   likelihood: IssueLikelihood;
   signals: string[];
@@ -266,6 +275,8 @@ export interface OrgIssuesResult {
   isRepo: boolean;
   totalOpenFound: number;
   scannedCount: number;
+  openPrsChecked: number;
+  totalOpenPrsFound: number;
   issues: ScoredIssue[];
   repos: string[];
   scannedAt: string;
