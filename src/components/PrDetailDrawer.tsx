@@ -19,6 +19,7 @@ import type {
   TimelineItem,
 } from '../types/github';
 import { formatDateTime, getContrastText, timeAgo } from '../utils/format';
+import { resolveJiraTickets } from '../utils/jira';
 import { MarkdownBody } from './MarkdownBody';
 import { StatusBadge } from './StatusBadge';
 
@@ -117,6 +118,21 @@ export function PrDetailDrawer({ pr, onClose, onRateLimit }: PrDetailDrawerProps
               <span className="font-mono font-medium">{pr.repoFullName}</span>
               <span className="font-mono text-fg-subtle">#{pr.number}</span>
               <StatusBadge status={pr.status} />
+              {resolveJiraTickets(pr.repoFullName, `${pr.title}\n${pr.body ?? ''}`).slice(0, 4).map((ticket) =>
+                ticket.url ? (
+                  <a
+                    key={ticket.key}
+                    href={ticket.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Open ${ticket.key} in Jira`}
+                    className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-400 transition-colors hover:bg-sky-500/20"
+                  >
+                    {ticket.key}
+                    <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                  </a>
+                ) : null
+              )}
             </div>
             <h2 className="mt-1.5 text-lg font-semibold leading-snug text-fg">{pr.title}</h2>
           </div>

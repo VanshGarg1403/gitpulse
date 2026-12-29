@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildPrsCsv, computePrInsights, getContrastText, normalizeGitHubUsername, normalizeOrgOrRepo } from './format.ts';
+import { extractJiraKeys, resolveJiraTickets } from './jira.ts';
 import { cleanMarkdownHtml } from './markdown.ts';
 import { dedupeEvents, diffIssues, diffPullRequests, mergeById } from './storage.ts';
 import {
@@ -739,5 +740,28 @@ describe('computePrInsights & buildPrsCsv', () => {
     ]);
     assert.ok(csv.startsWith('Repo,Number,Title,Status,Comments,Created,Updated,Merged,URL\n'));
     assert.ok(csv.includes('"\'=SUM(A1:A2) ""quoted"""'));
+  });
+});
+
+describe('jira helpers', () => {
+  it('extracts Jira ticket keys while ignoring technical noise prefixes', () => {
+    assert.deepEqual(
+      extractJiraKeys('feat(loan): MIFOSAC-696 & WEB-1888 (UTF-8, RFC-9110, CVE-2026-1234, HTTP-2)'),
+      ['MIFOSAC-696', 'WEB-1888']
+    );
+  });
+
+  it('resolves built-in org and custom Jira ticket URLs safely', () => {
+    const openMf = resolveJiraTickets('openMF/web-app', 'WEB-1888: Fix cache');
+    assert.equal(openMf[0].url, 'https://mifosforge.jira.com/browse/WEB-1888');
+
+    const apache = resolveJiraTickets('apache/fineract', 'FINERACT-3509: Migrate QueryDSL');
+    assert.equal(apache[0].url, 'https://issues.apache.org/jira/browse/FINERACT-3509');
+
+    const custom = resolveJiraTickets('myorg/app', 'PROJ-42', { myorg: 'https://jira.myorg.io' });
+    assert.equal(custom[0].url, 'https://jira.myorg.io/browse/PROJ-42');
+
+    const unsafe = resolveJiraTickets('bad/app', 'PROJ-1', { bad: 'javascript:alert(1)' });
+    assert.equal(unsafe[0].url, null);
   });
 });

@@ -2,6 +2,7 @@ import { Check, ExternalLink, MessageSquare, Sparkles } from 'lucide-react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { PullRequestSummary, UnreadInfo } from '../types/github';
 import { getContrastText, timeAgo } from '../utils/format';
+import { resolveJiraTickets } from '../utils/jira';
 import { handleSpotlightMove } from '../utils/spotlight';
 import { StatusIcon } from './StatusBadge';
 
@@ -30,6 +31,8 @@ export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: Pr
         : pr.status === 'closed'
           ? 'var(--pr-closed)'
           : 'var(--pr-draft)';
+
+  const jiraTickets = resolveJiraTickets(pr.repoFullName, pr.title);
 
   return (
     <article
@@ -65,6 +68,31 @@ export function PrCard({ pr, unread, showRepo = true, onSelect, onMarkRead }: Pr
               </span>
             )}
             <span className="font-mono text-xs text-fg-subtle tabular-nums">#{pr.number}</span>
+
+            {jiraTickets.map((ticket) =>
+              ticket.url ? (
+                <a
+                  key={ticket.key}
+                  href={ticket.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  title={`Open ${ticket.key} in Jira`}
+                  className="inline-flex items-center gap-1 rounded-md border border-sky-500/35 bg-sky-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-400 transition-colors hover:bg-sky-500/20"
+                >
+                  {ticket.key}
+                  <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                </a>
+              ) : (
+                <span
+                  key={ticket.key}
+                  title={`Jira key detected: ${ticket.key}`}
+                  className="inline-flex items-center rounded-md border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-400/85"
+                >
+                  {ticket.key}
+                </span>
+              )
+            )}
 
             {unread && (
               <div className="flex flex-wrap items-center gap-1.5">
