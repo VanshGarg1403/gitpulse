@@ -210,6 +210,8 @@ export default function App() {
     };
   }, [tracker.prs]);
 
+  const combinedIssuesTotal = tracker.issuesTotalCount + profileJiraTickets.length;
+
   const prInsights = useMemo(() => computePrInsights(tracker.prs, 5), [tracker.prs]);
 
   const profileJiraGroups = useMemo(
@@ -910,9 +912,16 @@ export default function App() {
                       )}
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-fg-subtle tabular-nums">
                         <span className="font-medium text-fg-muted">{tracker.totalCount} total PRs</span>
-                        <span className="inline-flex items-center gap-1 text-issue">
+                        <span
+                          className="inline-flex items-center gap-1 text-issue"
+                          title={
+                            profileJiraTickets.length > 0
+                              ? `${tracker.issuesTotalCount} GitHub issues + ${profileJiraTickets.length} Jira tickets`
+                              : undefined
+                          }
+                        >
                           <CircleDot className="h-2.5 w-2.5" aria-hidden="true" />
-                          {tracker.issuesTotalCount} issues
+                          {combinedIssuesTotal} issues
                         </span>
                         <span>{tracker.user.followers.toLocaleString()} followers</span>
                         <span>{tracker.user.public_repos.toLocaleString()} repos</span>
@@ -1179,7 +1188,7 @@ export default function App() {
               draft={stats.draft}
               repos={activeSection === 'issues' ? issueRepoList.length : stats.repos}
               unread={tracker.unreadCount}
-              issuesTotal={tracker.issuesTotalCount}
+              issuesTotal={combinedIssuesTotal}
               mergeRate={prInsights.mergeRate}
               activeSection={activeSection}
               activeFilter={statusFilter}
@@ -1303,7 +1312,7 @@ export default function App() {
                       activeSection === 'issues' ? 'bg-black/15 text-slate-950' : 'bg-surface-elevated text-fg-muted'
                     }`}
                   >
-                    {tracker.issuesTotalCount}
+                    {combinedIssuesTotal}
                   </span>
                 </button>
               </div>
