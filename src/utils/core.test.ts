@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildPrsCsv, computePrInsights, getContrastText, normalizeGitHubUsername, normalizeOrgOrRepo } from './format.ts';
-import { extractJiraKeys, resolveJiraTickets } from './jira.ts';
+import { buildJiraProxyQuery, extractJiraKeys, normalizeJiraProjectKey, resolveJiraTickets } from './jira.ts';
 import { cleanMarkdownHtml } from './markdown.ts';
 import { dedupeEvents, diffIssues, diffPullRequests, mergeById } from './storage.ts';
 import {
@@ -763,5 +763,24 @@ describe('jira helpers', () => {
 
     const unsafe = resolveJiraTickets('bad/app', 'PROJ-1', { bad: 'javascript:alert(1)' });
     assert.equal(unsafe[0].url, null);
+  });
+
+  it('normalizes Jira project keys and builds safe proxy queries', () => {
+    assert.equal(normalizeJiraProjectKey('  web '), 'WEB');
+    assert.equal(normalizeJiraProjectKey('mifosac'), 'MIFOSAC');
+    assert.equal(normalizeJiraProjectKey('bad key!'), null);
+    assert.equal(normalizeJiraProjectKey(''), null);
+
+    assert.equal(
+      buildJiraProxyQuery({
+        host: 'mifosforge.jira.com',
+        project: 'WEB',
+        status: 'new',
+        onlyUnassigned: true,
+        q: 'cache',
+        maxResults: 50,
+      }),
+      '/api/jira?host=mifosforge.jira.com&project=WEB&status=new&onlyUnassigned=true&q=cache&maxResults=50'
+    );
   });
 });

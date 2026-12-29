@@ -151,3 +151,112 @@ export function resolveJiraTickets(
     };
   });
 }
+
+export interface JiraHostOption {
+  host: string;
+  label: string;
+  baseUrl: string;
+}
+
+export const SUPPORTED_JIRA_HOSTS: JiraHostOption[] = [
+  { host: 'mifosforge.jira.com', label: 'Mifos / openMF', baseUrl: 'https://mifosforge.jira.com' },
+  { host: 'issues.apache.org', label: 'Apache', baseUrl: 'https://issues.apache.org/jira' },
+  { host: 'jira.mongodb.org', label: 'MongoDB', baseUrl: 'https://jira.mongodb.org' },
+  { host: 'hibernate.atlassian.net', label: 'Hibernate', baseUrl: 'https://hibernate.atlassian.net' },
+  { host: 'issues.redhat.com', label: 'Red Hat', baseUrl: 'https://issues.redhat.com' },
+  { host: 'jira.atlassian.com', label: 'Atlassian', baseUrl: 'https://jira.atlassian.com' },
+  { host: 'elastic.atlassian.net', label: 'Elastic', baseUrl: 'https://elastic.atlassian.net' },
+];
+
+export interface JiraPreset {
+  label: string;
+  host: string;
+  project: string;
+}
+
+export const JIRA_PRESETS: JiraPreset[] = [
+  { label: 'openMF WEB', host: 'mifosforge.jira.com', project: 'WEB' },
+  { label: 'openMF MIFOSAC', host: 'mifosforge.jira.com', project: 'MIFOSAC' },
+  { label: 'Apache FINERACT', host: 'issues.apache.org', project: 'FINERACT' },
+  { label: 'Apache SHIRO', host: 'issues.apache.org', project: 'SHIRO' },
+  { label: 'Apache KAFKA', host: 'issues.apache.org', project: 'KAFKA' },
+  { label: 'MIFOSX', host: 'mifosforge.jira.com', project: 'MIFOSX' },
+];
+
+export type JiraStatusCategory = 'new' | 'indeterminate' | 'done' | 'other';
+
+export interface JiraTicketItem {
+  id: string;
+  key: string;
+  url: string;
+  summary: string;
+  status: string;
+  statusCategory: JiraStatusCategory;
+  issueType: string;
+  priority: string | null;
+  assignee: string | null;
+  reporter: string | null;
+  labels: string[];
+  created: string;
+  updated: string;
+}
+
+export interface JiraSearchResult {
+  host: string;
+  baseUrl: string;
+  project: string;
+  jql: string;
+  total: number | null;
+  issues: JiraTicketItem[];
+}
+
+export function normalizeJiraProjectKey(raw: string): string | null {
+  const cleaned = raw.trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9_]{0,15}$/.test(cleaned)) return null;
+  return cleaned;
+}
+
+export function buildJiraProxyQuery(params: {
+  host: string;
+  project: string;
+  status?: string;
+  onlyUnassigned?: boolean;
+  q?: string;
+  maxResults?: number;
+}): string {
+  const sp = new URLSearchParams();
+  sp.set('host', params.host);
+  sp.set('project', params.project);
+  if (params.status && params.status !== 'all') sp.set('status', params.status);
+  if (params.onlyUnassigned) sp.set('onlyUnassigned', 'true');
+  if (params.q?.trim()) sp.set('q', params.q.trim());
+  sp.set('maxResults', String(params.maxResults ?? 50));
+  return `/api/jira?${sp.toString()}`;
+}
+
+export async function fetchJiraTickets(params: {
+  host: string;
+  project: string;
+  status?: string;
+  onlyUnassigned?: boolean;
+  q?: string;
+  maxResults?: number;
+}): Promise<JiraSearchResult> {
+  const res = await fetch(buildJiraProxyQuery(params));
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new Error(
+      `Jira proxy unavailable (HTTP ${res.status}). On localhost, deploy to Vercel or run \`vercel dev\`.`
+    );
+  }
+  if (!res.ok) {
+    const msg =
+      payload && typeof payload === 'object' && 'error' in payload
+        ? String((payload as { error: unknown }).error)
+        : `Jira request failed (${res.status})`;
+    throw new Error(msg);
+  }
+  return payload as JiraSearchResult;
+}
