@@ -89,3 +89,93 @@ export function normalizeOrgOrRepo(raw: string): { value: string; isRepo: boolea
   if (!/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i.test(org)) return null;
   return { value: org, isRepo: false };
 }
+
+export interface RepoBreakdown {
+  repoFullName: string;
+  total: number;
+  merged: number;
+  open: number;
+  closed: number;
+  draft: number;
+}
+
+export interface PrInsights {
+  decidedCount: number; // merged + closed
+  mergeRate: number | null; // merged / (merged + closed) * 100
+  overallMergeRate: number | null; // merged / total * 100
+  avgComments: number;
+  topRepos: RepoBreakdown[];
+}
+
+export function computePrInsights(
+  prs: Array<{ repoFullName: string; status: 'open' | 'merged' | 'closed' | 'draft'; comments: number }>,
+  maxRepos = 5
+): PrInsights {
+  let merged = 0;
+  let closed = 0;
+  let totalComments = 0;
+  const repoMap = new Map<string, RepoBreakdown>();
+
+  for (const pr of prs) {
+    totalComments += pr.comments;
+    if (pr.status === 'merged') merged++;
+    else if (pr.status === 'closed') closed++;
+
+    let entry = repoMap.get(pr.repoFullName);
+    if (!entry) {
+      entry = { repoFullName: pr.repoFullName, total: 0, merged: 0, open: 0, closed: 0, draft: 0 };
+      repoMap.set(pr.repoFullName, entry);
+    }
+    entry.total++;
+    entry[pr.status]++;
+  }
+
+  const decidedCount = merged + closed;
+  const mergeRate = decidedCount > 0 ? Math.round((merged / decidedCount) * 100) : null;
+  const overallMergeRate = prs.length > 0 ? Math.round((merged / prs.length) * 100) : null;
+  const avgComments = prs.length > 0 ? Number((totalComments / prs.length).toFixed(1)) : 0;
+
+  const topRepos = Array.from(repoMap.values())
+    .sort((a, b) => b.total - a.total || b.merged - a.merged || a.repoFullName.localeCompare(b.repoFullName))
+    .slice(0, maxRepos);
+
+  return { decidedCount, mergeRate, overallMergeRate, avgComments, topRepos };
+}
+
+function csvCell(value: string | number): string {
+  const str = String(value);
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export function buildPrsCsv(
+  prs: Array<{
+    repoFullName: string;
+    number: number;
+    title: string;
+    status: string;
+    comments: number;
+    created_at: string;
+    updated_at: string;
+    merged_at: string | null;
+    html_url: string;
+  }>
+): string {
+  const header = ['Repo', 'Number', 'Title', 'Status', 'Comments', 'Created', 'Updated', 'Merged', 'URL'];
+  const rows = prs.map((pr) =>
+    [
+      pr.repoFullName,
+      pr.number,
+      pr.title,
+      pr.status,
+      pr.comments,
+      pr.created_at,
+      pr.updated_at,
+      pr.merged_at ?? '',
+      pr.html_url,
+    ]
+      .map(csvCell)
+      .join(',')
+  );
+  return [header.join(','), ...rows].join('\n');
+}

@@ -1,8 +1,11 @@
 import {
   Bell,
   Bookmark,
+  Check,
   CheckCheck,
+  ChevronDown,
   CircleDot,
+  Download,
   ExternalLink,
   FolderGit2,
   GitPullRequest,
@@ -12,6 +15,7 @@ import {
   Moon,
   RefreshCw,
   Search,
+  Share2,
   Sun,
   X,
 } from 'lucide-react';
@@ -29,7 +33,7 @@ import { TokenModal } from './components/TokenModal';
 import { usePrTracker } from './hooks/usePrTracker';
 import { GitHubApiError, setAuthToken } from './services/github';
 import type { IssueSummary, PollIntervalMs, PullRequestSummary } from './types/github';
-import { formatCountdown, timeAgo } from './utils/format';
+import { buildPrsCsv, computePrInsights, formatCountdown, timeAgo } from './utils/format';
 import { handleSpotlightMove } from './utils/spotlight';
 import { loadTheme, loadToken, saveTheme, saveToken } from './utils/storage';
 
@@ -60,6 +64,7 @@ export default function App() {
   const [tokenModalOpen, setTokenModalOpen] = useState(false);
   const [ghToken, setGhToken] = useState<string>(() => loadToken());
   const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
+  const [copiedShare, setCopiedShare] = useState(false);
   const initializedFromUrl = useRef(false);
 
   const handleSaveToken = (nextToken: string) => {
@@ -195,6 +200,33 @@ export default function App() {
       repoList: Array.from(repos).sort((a, b) => a.localeCompare(b)),
     };
   }, [tracker.prs]);
+
+  const prInsights = useMemo(() => computePrInsights(tracker.prs, 5), [tracker.prs]);
+
+  const handleCopyShareLink = () => {
+    if (!tracker.user) return;
+    const url = `${window.location.origin}${window.location.pathname}?user=${encodeURIComponent(
+      tracker.user.login
+    )}&tab=${activeSection}`;
+    void navigator.clipboard?.writeText(url).then(() => {
+      setCopiedShare(true);
+      window.setTimeout(() => setCopiedShare(false), 1800);
+    });
+  };
+
+  const handleExportCsv = () => {
+    if (!tracker.user || tracker.prs.length === 0) return;
+    const csv = buildPrsCsv(tracker.prs);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `gitpulse-${tracker.user.login}-prs.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
 
   const filteredPrs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -789,138 +821,301 @@ export default function App() {
             <section
               onPointerMove={handleSpotlightMove}
               style={{ '--glow-color': 'var(--accent)', '--glow-color-alt': 'var(--accent-secondary)' } as CSSProperties}
-              className="spotlight-card flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-surface p-4 sm:p-5"
+              className="spotlight-card hero-spotlight relative overflow-hidden rounded-2xl border border-border bg-surface/95 p-5 sm:p-6 shadow-lg shadow-black/15"
             >
-              <div className="flex min-w-0 items-center gap-3.5">
-                <img
-                  src={tracker.user.avatar_url}
-                  alt={tracker.user.login}
-                  width={48}
-                  height={48}
-                  className="h-12 w-12 shrink-0 rounded-full border border-border"
-                />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="truncate text-base font-bold text-fg">
-                      {tracker.user.name || tracker.user.login}
-                    </h2>
-                    <a
-                      href={tracker.user.html_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      translate="no"
-                      className="inline-flex items-center gap-1 font-mono text-xs text-fg-muted hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                    >
-                      @{tracker.user.login}
-                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                    </a>
+              <div className="hero-dots pointer-events-none absolute inset-0 opacity-40" aria-hidden="true" />
+              <div className="relative z-10 flex flex-col gap-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex min-w-0 items-center gap-4">
+                    <div className="relative shrink-0 rounded-2xl bg-gradient-to-br from-accent/70 via-pr-merged/60 to-accent-secondary/70 p-[2px] shadow-md shadow-accent/20">
+                      <img
+                        src={tracker.user.avatar_url}
+                        alt={tracker.user.login}
+                        width={60}
+                        height={60}
+                        className="h-14 w-14 sm:h-15 sm:w-15 rounded-[14px] bg-canvas object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="truncate text-lg font-bold tracking-tight text-fg">
+                          {tracker.user.name || tracker.user.login}
+                        </h2>
+                        <a
+                          href={tracker.user.html_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          translate="no"
+                          className="inline-flex items-center gap-1 rounded-md border border-border bg-canvas/70 px-1.5 py-0.5 font-mono text-[11px] text-fg-muted hover:border-accent/50 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          @{tracker.user.login}
+                          <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                        </a>
+                      </div>
+                      {tracker.user.bio && (
+                        <p className="mt-1 max-w-xl truncate text-xs text-fg-muted">
+                          {tracker.user.bio}
+                        </p>
+                      )}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-fg-subtle tabular-nums">
+                        <span className="font-medium text-fg-muted">{tracker.totalCount} total PRs</span>
+                        <span className="inline-flex items-center gap-1 text-issue">
+                          <CircleDot className="h-2.5 w-2.5" aria-hidden="true" />
+                          {tracker.issuesTotalCount} issues
+                        </span>
+                        <span>{tracker.user.followers.toLocaleString()} followers</span>
+                        <span>{tracker.user.public_repos.toLocaleString()} repos</span>
+                        {tracker.lastSyncedAt && <span>Synced {timeAgo(tracker.lastSyncedAt)}</span>}
+                        {tracker.coreRate && (
+                          <span
+                            title={
+                              ghToken
+                                ? 'Authenticated GitHub Core REST API quota (resets hourly)'
+                                : 'Unauthenticated GitHub Core REST API quota (resets hourly)'
+                            }
+                          >
+                            Core {tracker.coreRate.remaining}/{tracker.coreRate.limit}
+                          </span>
+                        )}
+                        {tracker.searchRate && (
+                          <span
+                            title={
+                              ghToken
+                                ? 'Authenticated GitHub Search API quota (resets every minute)'
+                                : 'Unauthenticated GitHub Search API quota (resets every minute)'
+                            }
+                          >
+                            Search {tracker.searchRate.remaining}/{tracker.searchRate.limit}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                  {tracker.user.bio && (
-                    <p className="mt-0.5 max-w-xl truncate text-xs text-fg-muted">
-                      {tracker.user.bio}
-                    </p>
-                  )}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-fg-subtle tabular-nums">
-                    <span>{tracker.totalCount} total PRs</span>
-                    <span className="inline-flex items-center gap-1 text-issue">
-                      <CircleDot className="h-2.5 w-2.5" aria-hidden="true" />
-                      {tracker.issuesTotalCount} issues raised
-                    </span>
-                    {tracker.lastSyncedAt && <span>Synced {timeAgo(tracker.lastSyncedAt)}</span>}
-                    {tracker.coreRate && (
-                      <span
+
+                  {/* Merge Rate Ring + Action buttons */}
+                  <div className="flex flex-wrap items-center gap-3">
+                    {stats.total > 0 && (
+                      <div
                         title={
-                          ghToken
-                            ? 'Authenticated GitHub Core REST API quota (resets hourly)'
-                            : 'Unauthenticated GitHub Core REST API quota (resets hourly)'
+                          prInsights.mergeRate !== null
+                            ? `${stats.merged} merged out of ${prInsights.decidedCount} decided PRs (${stats.merged} merged + ${stats.closed} closed) · ${prInsights.overallMergeRate}% of all ${stats.total} loaded PRs`
+                            : 'No merged or closed PRs yet to calculate merge rate'
                         }
+                        className="flex items-center gap-2.5 rounded-xl border border-pr-merged/30 bg-canvas/75 px-3 py-2"
                       >
-                        Core {tracker.coreRate.remaining}/{tracker.coreRate.limit}
-                      </span>
+                        <svg width="44" height="44" viewBox="0 0 44 44" className="-rotate-90 shrink-0" aria-hidden="true">
+                          <defs>
+                            <linearGradient id="gp-merge-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+                              <stop offset="0%" stopColor="var(--pr-merged)" />
+                              <stop offset="100%" stopColor="var(--pr-open)" />
+                            </linearGradient>
+                          </defs>
+                          <circle
+                            cx="22"
+                            cy="22"
+                            r="17"
+                            fill="none"
+                            stroke="var(--border-color)"
+                            strokeWidth="4"
+                          />
+                          <circle
+                            cx="22"
+                            cy="22"
+                            r="17"
+                            fill="none"
+                            stroke="url(#gp-merge-ring)"
+                            strokeWidth="4"
+                            strokeLinecap="round"
+                            strokeDasharray={2 * Math.PI * 17}
+                            strokeDashoffset={
+                              2 * Math.PI * 17 * (1 - (prInsights.mergeRate ?? 0) / 100)
+                            }
+                            style={{ transition: 'stroke-dashoffset 600ms cubic-bezier(0.23, 1, 0.32, 1)' }}
+                          />
+                        </svg>
+                        <div className="leading-tight">
+                          <div className="font-mono text-base font-bold tabular-nums text-fg">
+                            {prInsights.mergeRate !== null ? `${prInsights.mergeRate}%` : '—'}
+                          </div>
+                          <div className="text-[10px] font-medium uppercase tracking-wider text-fg-subtle">
+                            Merge rate
+                          </div>
+                        </div>
+                      </div>
                     )}
-                    {tracker.searchRate && (
-                      <span
-                        title={
-                          ghToken
-                            ? 'Authenticated GitHub Search API quota (resets every minute)'
-                            : 'Unauthenticated GitHub Search API quota (resets every minute)'
-                        }
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {tracker.user && (
+                        <button
+                          type="button"
+                          onClick={() => tracker.toggleWatchlist(tracker.user!)}
+                          className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium leading-none transition-colors duration-150 ${
+                            tracker.isWatchlisted(tracker.user.login)
+                              ? 'border-accent/50 bg-accent/12 text-accent hover:bg-accent/20'
+                              : 'border-border bg-canvas text-fg-muted hover:border-accent/50 hover:text-fg'
+                          }`}
+                          title={
+                            tracker.isWatchlisted(tracker.user.login)
+                              ? 'Remove from watchlist'
+                              : 'Save profile to watchlist for one-click checks'
+                          }
+                        >
+                          <Bookmark
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              tracker.isWatchlisted(tracker.user.login) ? 'fill-current' : ''
+                            }`}
+                            aria-hidden="true"
+                          />
+                          {tracker.isWatchlisted(tracker.user.login) ? 'Watchlisted' : 'Watchlist'}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={handleCopyShareLink}
+                        title="Copy shareable link to this profile"
+                        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas px-2.5 text-xs font-medium leading-none text-fg-muted transition-colors duration-150 hover:border-accent/50 hover:text-fg"
                       >
-                        Search {tracker.searchRate.remaining}/{tracker.searchRate.limit}
-                      </span>
-                    )}
+                        {copiedShare ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                            <span className="text-emerald-400">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Share2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            Share
+                          </>
+                        )}
+                      </button>
+
+                      {tracker.prs.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleExportCsv}
+                          title="Export loaded PRs as CSV"
+                          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas px-2.5 text-xs font-medium leading-none text-fg-muted transition-colors duration-150 hover:border-accent/50 hover:text-fg"
+                        >
+                          <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          CSV
+                        </button>
+                      )}
+
+                      {tracker.unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={tracker.markAllRead}
+                          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 text-xs font-medium leading-none text-fg-muted transition-colors duration-150 hover:text-fg"
+                        >
+                          <CheckCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          Mark all read
+                        </button>
+                      )}
+
+                      <div className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas px-2.5 text-xs leading-none">
+                        <span className="text-fg-subtle">Auto-poll</span>
+                        <div className="relative inline-flex items-center">
+                          <select
+                            aria-label="Auto-poll interval"
+                            value={tracker.pollInterval}
+                            onChange={(e) => tracker.setPollInterval(Number(e.target.value) as PollIntervalMs)}
+                            className="h-8 cursor-pointer appearance-none bg-transparent pl-0.5 pr-4 font-mono text-xs font-medium leading-8 text-fg focus:outline-none"
+                          >
+                            <option value={0}>Off</option>
+                            <option value={60_000}>1m</option>
+                            <option value={120_000}>2m</option>
+                            <option value={300_000}>5m</option>
+                            <option value={600_000}>10m</option>
+                          </select>
+                          <ChevronDown
+                            className="pointer-events-none absolute right-0 h-3 w-3 text-fg-subtle"
+                            aria-hidden="true"
+                          />
+                        </div>
+                        {tracker.pollInterval > 0 && tracker.nextPollInSec > 0 && (
+                          <span className="border-l border-border-subtle pl-2 font-mono text-[11px] tabular-nums text-fg-subtle">
+                            {formatCountdown(tracker.nextPollInSec)}
+                          </span>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={tracker.refresh}
+                        disabled={tracker.refreshing}
+                        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 text-xs font-medium leading-none text-fg transition-colors duration-150 hover:bg-surface-elevated disabled:opacity-50"
+                        title="Refresh PRs now"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${tracker.refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                        Refresh
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {tracker.user && (
-                  <button
-                    type="button"
-                    onClick={() => tracker.toggleWatchlist(tracker.user!)}
-                    className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium leading-none transition-colors duration-150 ${
-                      tracker.isWatchlisted(tracker.user.login)
-                        ? 'border-accent/50 bg-accent/12 text-accent hover:bg-accent/20'
-                        : 'border-border bg-canvas text-fg-muted hover:border-accent/50 hover:text-fg'
-                    }`}
-                    title={
-                      tracker.isWatchlisted(tracker.user.login)
-                        ? 'Remove from watchlist'
-                        : 'Save profile to watchlist for one-click checks'
-                    }
-                  >
-                    <Bookmark
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        tracker.isWatchlisted(tracker.user.login) ? 'fill-current' : ''
-                      }`}
-                      aria-hidden="true"
-                    />
-                    {tracker.isWatchlisted(tracker.user.login) ? 'Watchlisted' : 'Watchlist'}
-                  </button>
+                {/* Stacked PR Outcome Breakdown Bar */}
+                {stats.total > 0 && (
+                  <div className="space-y-2 border-t border-border-subtle pt-3.5">
+                    <div className="flex h-2 w-full overflow-hidden rounded-full bg-canvas">
+                      {stats.merged > 0 && (
+                        <div
+                          style={{ width: `${(stats.merged / stats.total) * 100}%` }}
+                          className="h-full bg-pr-merged transition-[width] duration-500"
+                          title={`Merged: ${stats.merged} (${Math.round((stats.merged / stats.total) * 100)}%)`}
+                        />
+                      )}
+                      {stats.open > 0 && (
+                        <div
+                          style={{ width: `${(stats.open / stats.total) * 100}%` }}
+                          className="h-full bg-pr-open transition-[width] duration-500"
+                          title={`Open: ${stats.open} (${Math.round((stats.open / stats.total) * 100)}%)`}
+                        />
+                      )}
+                      {stats.closed > 0 && (
+                        <div
+                          style={{ width: `${(stats.closed / stats.total) * 100}%` }}
+                          className="h-full bg-pr-closed transition-[width] duration-500"
+                          title={`Closed: ${stats.closed} (${Math.round((stats.closed / stats.total) * 100)}%)`}
+                        />
+                      )}
+                      {stats.draft > 0 && (
+                        <div
+                          style={{ width: `${(stats.draft / stats.total) * 100}%` }}
+                          className="h-full bg-pr-draft transition-[width] duration-500"
+                          title={`Draft: ${stats.draft} (${Math.round((stats.draft / stats.total) * 100)}%)`}
+                        />
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-subtle tabular-nums">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2 w-2 rounded-full bg-pr-merged" />
+                          Merged <strong className="font-mono text-fg-muted">{Math.round((stats.merged / stats.total) * 100)}%</strong>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2 w-2 rounded-full bg-pr-open" />
+                          Open <strong className="font-mono text-fg-muted">{Math.round((stats.open / stats.total) * 100)}%</strong>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2 w-2 rounded-full bg-pr-closed" />
+                          Closed <strong className="font-mono text-fg-muted">{Math.round((stats.closed / stats.total) * 100)}%</strong>
+                        </span>
+                        {stats.draft > 0 && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full bg-pr-draft" />
+                            Draft <strong className="font-mono text-fg-muted">{Math.round((stats.draft / stats.total) * 100)}%</strong>
+                          </span>
+                        )}
+                      </div>
+                      <span>
+                        Avg <strong className="font-mono text-fg-muted">{prInsights.avgComments}</strong> comments/PR
+                        {prInsights.decidedCount > 0 && (
+                          <> · <strong className="font-mono text-pr-merged">{stats.merged}/{prInsights.decidedCount}</strong> decided PRs merged</>
+                        )}
+                      </span>
+                    </div>
+                  </div>
                 )}
-
-                {tracker.unreadCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={tracker.markAllRead}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 text-xs font-medium leading-none text-fg-muted transition-colors duration-150 hover:text-fg"
-                  >
-                    <CheckCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Mark all read
-                  </button>
-                )}
-
-                <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 text-xs leading-none">
-                  <span className="text-fg-subtle">Auto-poll</span>
-                  <select
-                    aria-label="Auto-poll interval"
-                    value={tracker.pollInterval}
-                    onChange={(e) => tracker.setPollInterval(Number(e.target.value) as PollIntervalMs)}
-                    className="h-full cursor-pointer bg-transparent py-0 pr-0.5 font-mono text-xs font-medium leading-none text-fg focus:outline-none"
-                  >
-                    <option value={0}>Off</option>
-                    <option value={60_000}>1m</option>
-                    <option value={120_000}>2m</option>
-                    <option value={300_000}>5m</option>
-                    <option value={600_000}>10m</option>
-                  </select>
-                  {tracker.pollInterval > 0 && tracker.nextPollInSec > 0 && (
-                    <span className="border-l border-border-subtle pl-2 font-mono text-[11px] tabular-nums text-fg-subtle">
-                      {formatCountdown(tracker.nextPollInSec)}
-                    </span>
-                  )}
-                </label>
-
-                <button
-                  type="button"
-                  onClick={tracker.refresh}
-                  disabled={tracker.refreshing}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-canvas px-3 text-xs font-medium leading-none text-fg transition-colors duration-150 hover:bg-surface-elevated disabled:opacity-50"
-                  title="Refresh PRs now"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${tracker.refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-                  Refresh
-                </button>
               </div>
             </section>
 
@@ -934,6 +1129,7 @@ export default function App() {
               repos={activeSection === 'issues' ? issueRepoList.length : stats.repos}
               unread={tracker.unreadCount}
               issuesTotal={tracker.issuesTotalCount}
+              mergeRate={prInsights.mergeRate}
               activeSection={activeSection}
               activeFilter={statusFilter}
               viewMode={viewMode}
@@ -953,6 +1149,63 @@ export default function App() {
                 setViewMode((prev) => (prev === 'repos' ? 'list' : 'repos'));
               }}
             />
+
+            {/* Top Repositories quick-filter strip */}
+            {activeSection === 'prs' && prInsights.topRepos.length > 1 && (
+              <section
+                aria-label="Top repositories"
+                className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/75 px-3.5 py-2.5"
+              >
+                <span className="inline-flex items-center gap-1.5 pr-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
+                  <FolderGit2 className="h-3.5 w-3.5 text-accent-secondary" aria-hidden="true" />
+                  Top Repos
+                </span>
+                {prInsights.topRepos.map((repo) => {
+                  const isActive = repoFilter === repo.repoFullName;
+                  return (
+                    <button
+                      key={repo.repoFullName}
+                      type="button"
+                      onClick={() => {
+                        setViewMode('list');
+                        setRepoFilter((prev) => (prev === repo.repoFullName ? 'all' : repo.repoFullName));
+                      }}
+                      title={`${repo.merged} merged · ${repo.open} open · ${repo.closed} closed`}
+                      className={`group inline-flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1 text-[11px] transition-colors ${
+                        isActive
+                          ? 'border-accent-secondary bg-accent-secondary/15 text-fg'
+                          : 'border-border bg-canvas/80 text-fg-muted hover:border-accent-secondary/50 hover:text-fg'
+                      }`}
+                    >
+                      <span className="font-mono">{repo.repoFullName}</span>
+                      <span className="flex h-1.5 w-10 overflow-hidden rounded-full bg-surface-elevated">
+                        {repo.merged > 0 && (
+                          <span
+                            style={{ width: `${(repo.merged / repo.total) * 100}%` }}
+                            className="h-full bg-pr-merged"
+                          />
+                        )}
+                        {repo.open > 0 && (
+                          <span
+                            style={{ width: `${(repo.open / repo.total) * 100}%` }}
+                            className="h-full bg-pr-open"
+                          />
+                        )}
+                        {repo.closed > 0 && (
+                          <span
+                            style={{ width: `${(repo.closed / repo.total) * 100}%` }}
+                            className="h-full bg-pr-closed"
+                          />
+                        )}
+                      </span>
+                      <span className="font-mono text-[10px] tabular-nums text-fg-subtle">
+                        {repo.total}
+                      </span>
+                    </button>
+                  );
+                })}
+              </section>
+            )}
 
             {/* Pull Requests / Issues section switcher */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">

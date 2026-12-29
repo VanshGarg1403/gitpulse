@@ -23,6 +23,7 @@ interface StatsBarProps {
   repos: number;
   unread: number;
   issuesTotal: number;
+  mergeRate?: number | null;
   activeSection: 'prs' | 'issues';
   activeFilter: StatusFilter;
   viewMode: 'list' | 'repos';
@@ -40,6 +41,7 @@ export function StatsBar({
   repos,
   unread,
   issuesTotal,
+  mergeRate = null,
   activeSection,
   activeFilter,
   viewMode,
@@ -96,8 +98,16 @@ export function StatsBar({
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
             </div>
-            <div className={`mt-2 font-mono text-xl font-semibold tracking-tight tabular-nums ${item.color}`}>
-              {item.value}
+            <div className={`mt-2 flex items-baseline gap-1.5 font-mono text-xl font-semibold tracking-tight tabular-nums ${item.color}`}>
+              <span>{item.value}</span>
+              {item.key === 'merged' && mergeRate !== null && (
+                <span
+                  title={`${mergeRate}% of decided PRs (merged + closed) were merged`}
+                  className="rounded-md bg-pr-merged/15 px-1.5 py-0.5 text-[10px] font-semibold text-pr-merged"
+                >
+                  {mergeRate}%
+                </span>
+              )}
             </div>
           </button>
         );

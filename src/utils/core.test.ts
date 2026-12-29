@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { getContrastText, normalizeGitHubUsername, normalizeOrgOrRepo } from './format.ts';
+import { buildPrsCsv, computePrInsights, getContrastText, normalizeGitHubUsername, normalizeOrgOrRepo } from './format.ts';
 import { cleanMarkdownHtml } from './markdown.ts';
 import { dedupeEvents, diffIssues, diffPullRequests, mergeById } from './storage.ts';
 import {
@@ -695,5 +695,49 @@ describe('scoreOrgIssue', () => {
     assert.equal(refs.length, 1);
     assert.equal(refs[0].number, 88);
     assert.equal(refs[0].authorLogin, 'dev1');
+  });
+});
+
+describe('computePrInsights & buildPrsCsv', () => {
+  it('computes decided merge rate, overall merge rate, avg comments, and top repos', () => {
+    const res = computePrInsights([
+      { repoFullName: 'a/one', status: 'merged', comments: 2 },
+      { repoFullName: 'a/one', status: 'merged', comments: 4 },
+      { repoFullName: 'a/one', status: 'closed', comments: 0 },
+      { repoFullName: 'b/two', status: 'merged', comments: 6 },
+      { repoFullName: 'b/two', status: 'open', comments: 0 },
+    ]);
+    assert.equal(res.decidedCount, 4);
+    assert.equal(res.mergeRate, 75);
+    assert.equal(res.overallMergeRate, 60);
+    assert.equal(res.avgComments, 2.4);
+    assert.equal(res.topRepos[0].repoFullName, 'a/one');
+    assert.equal(res.topRepos[0].total, 3);
+    assert.equal(res.topRepos[1].repoFullName, 'b/two');
+  });
+
+  it('handles profiles with zero decided PRs cleanly', () => {
+    const res = computePrInsights([{ repoFullName: 'a/one', status: 'open', comments: 1 }]);
+    assert.equal(res.decidedCount, 0);
+    assert.equal(res.mergeRate, null);
+    assert.equal(res.overallMergeRate, 0);
+  });
+
+  it('builds escaped CSV safely against formula injection', () => {
+    const csv = buildPrsCsv([
+      {
+        repoFullName: 'org/repo',
+        number: 7,
+        title: '=SUM(A1:A2) "quoted"',
+        status: 'merged',
+        comments: 3,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-02T00:00:00Z',
+        merged_at: '2026-01-02T00:00:00Z',
+        html_url: 'https://github.com/org/repo/pull/7',
+      },
+    ]);
+    assert.ok(csv.startsWith('Repo,Number,Title,Status,Comments,Created,Updated,Merged,URL\n'));
+    assert.ok(csv.includes('"\'=SUM(A1:A2) ""quoted"""'));
   });
 });
