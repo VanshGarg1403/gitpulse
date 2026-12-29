@@ -1,4 +1,5 @@
 import {
+  Bug,
   CircleDot,
   ExternalLink,
   FolderGit2,
@@ -10,6 +11,8 @@ import {
   ShieldCheck,
   Sparkles,
   ThumbsUp,
+  Ticket,
+  User,
 } from 'lucide-react';
 import { type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -19,6 +22,12 @@ import {
 } from '../services/github';
 import type { IssueSummary, OrgIssuesResult, RateLimitInfo, ScoredIssue } from '../types/github';
 import { getContrastText, normalizeOrgOrRepo, timeAgo } from '../utils/format';
+import {
+  fetchJiraTickets,
+  type JiraPreset,
+  type JiraTicketItem,
+  mapOrgOrRepoToJira,
+} from '../utils/jira';
 import { handleSpotlightMove } from '../utils/spotlight';
 
 interface OrgIssuesViewProps {
@@ -31,8 +40,9 @@ interface OrgIssuesViewProps {
 }
 
 type IssueSort = 'score' | 'updated' | 'comments';
+type SourceFilter = 'all' | 'github' | 'jira';
 
-const SAMPLE_TARGETS = ['Submitty', 'openMF', 'fossasia', 'facebook/react'];
+const SAMPLE_TARGETS = ['openMF', 'apache/fineract', 'Submitty', 'fossasia'];
 
 export function OrgIssuesView({
   initialTarget = '',
@@ -59,7 +69,33 @@ export function OrgIssuesView({
   const [goodFirstOnly, setGoodFirstOnly] = useState(false);
   const [unassignedOnly, setUnassignedOnly] = useState(false);
   const [hideWithOpenPr, setHideWithOpenPr] = useState(true);
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+  const [jiraPresets, setJiraPresets] = useState<JiraPreset[]>([]);
+  const [activeJiraPreset, setActiveJiraPreset] = useState<JiraPreset | null>(null);
+  const [jiraIssues, setJiraIssues] = useState<JiraTicketItem[]>([]);
+  const [jiraLoading, setJiraLoading] = useState(false);
+  const [jiraNote, setJiraNote] = useState<string | null>(null);
   const autoRanRef = useRef(false);
+
+  const loadJiraForPreset = async (preset: JiraPreset) => {
+    setActiveJiraPreset(preset);
+    setJiraLoading(true);
+    setJiraNote(null);
+    try {
+      const data = await fetchJiraTickets({
+        host: preset.host,
+        project: preset.project,
+        status: 'new',
+        maxResults: 50,
+      });
+      setJiraIssues(data.issues);
+    } catch (err) {
+      setJiraIssues([]);
+      setJiraNote(err instanceof Error ? err.message : 'Could not load Jira tickets.');
+    } finally {
+      setJiraLoading(false);
+    }
+  };
 
   const applyVerifyResult = (base: OrgIssuesResult, updated: Map<number, ScoredIssue>): OrgIssuesResult => {
     const nextIssues = base.issues
@@ -108,8 +144,19 @@ export function OrgIssuesView({
     setLoading(true);
     setError(null);
     setVerifyNote(null);
+    setJiraNote(null);
     setRepoFilter('all');
+    setSourceFilter('all');
     onTargetChange(parsed.value);
+
+    const mappedJira = mapOrgOrRepoToJira(parsed.value);
+    setJiraPresets(mappedJira);
+    if (mappedJira.length > 0) {
+      void loadJiraForPreset(mappedJira[0]);
+    } else {
+      setActiveJiraPreset(null);
+      setJiraIssues([]);
+    }
 
     try {
       const res = await fetchOrgActiveIssues(parsed.value, parsed.isRepo, limit, onRateLimit);
@@ -207,6 +254,31 @@ export function OrgIssuesView({
     searchQuery,
     sortBy,
   ]);
+
+  const filteredJiraIssues = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return jiraIssues.filter((ticket) => {
+      if (unassignedOnly && ticket.assignee) return false;
+      if (q) {
+        const hay = [
+          ticket.key,
+          ticket.summary,
+          ticket.status,
+          ticket.issueType,
+          ticket.assignee ?? 'unassigned',
+          ticket.reporter ?? '',
+          ...ticket.labels,
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [jiraIssues, unassignedOnly, searchQuery]);
+
+  const showGithub = sourceFilter === 'all' || sourceFilter === 'github';
+  const showJira = (sourceFilter === 'all' || sourceFilter === 'jira') && (jiraPresets.length > 0 || jiraIssues.length > 0);
 
   const isRateLimit = error instanceof GitHubApiError && error.isRateLimit;
   const isAuthError = error instanceof GitHubApiError && error.isAuthError;
@@ -329,9 +401,69 @@ export function OrgIssuesView({
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <SummaryCard label="High chance" value={summary.high} tone="text-emerald-400" />
             <SummaryCard label="No open PR found" value={summary.noOpenPr} tone="text-accent" />
-            <SummaryCard label="Maintainer-authored" value={summary.maintainer} tone="text-pr-merged" />
+            {jiraPresets.length > 0 ? (
+              <SummaryCard label={`Jira (${activeJiraPreset?.project ?? ''})`} value={jiraIssues.length} tone="text-sky-400" />
+            ) : (
+              <SummaryCard label="Maintainer-authored" value={summary.maintainer} tone="text-pr-merged" />
+            )}
             <SummaryCard label="Has open PR" value={summary.withOpenPr} tone="text-pr-closed" />
           </div>
+
+          {/* Source & Jira project bar (shown automatically for Jira-backed orgs like openMF & Apache) */}
+          {jiraPresets.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sky-500/25 bg-surface px-3.5 py-2.5 text-xs">
+              <div className="inline-flex rounded-lg border border-border bg-canvas p-0.5 font-medium">
+                {([
+                  { key: 'all', label: `All (${filteredIssues.length + filteredJiraIssues.length})` },
+                  { key: 'github', label: `GitHub (${filteredIssues.length})` },
+                  { key: 'jira', label: `Jira (${filteredJiraIssues.length})` },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setSourceFilter(tab.key)}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 transition-colors ${
+                      sourceFilter === tab.key
+                        ? tab.key === 'jira'
+                          ? 'bg-sky-500 text-white shadow-xs'
+                          : 'bg-accent text-accent-fg shadow-xs'
+                        : 'text-fg-muted hover:text-fg'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 text-[11px] text-sky-400">
+                  <Ticket className="h-3 w-3" aria-hidden="true" />
+                  Jira board:
+                </span>
+                {jiraPresets.map((preset) => {
+                  const isActive =
+                    activeJiraPreset?.host === preset.host &&
+                    activeJiraPreset?.project === preset.project;
+                  return (
+                    <button
+                      key={`${preset.host}:${preset.project}`}
+                      type="button"
+                      onClick={() => void loadJiraForPreset(preset)}
+                      className={`cursor-pointer rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                        isActive
+                          ? 'border-sky-500/60 bg-sky-500/15 text-sky-400'
+                          : 'border-border bg-canvas text-fg-muted hover:border-sky-500/40 hover:text-fg'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+                {jiraLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />}
+              </div>
+              {jiraNote && <p className="w-full text-[11px] text-issue">{jiraNote}</p>}
+            </div>
+          )}
 
           {/* Filter & sort bar */}
           <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-surface p-3">
@@ -436,20 +568,37 @@ export function OrgIssuesView({
             )}
           </div>
 
-          {/* Issue cards */}
-          {filteredIssues.length === 0 ? (
+          {/* Issue & Jira ticket cards */}
+          {(!showGithub || filteredIssues.length === 0) &&
+          (!showJira || filteredJiraIssues.length === 0) &&
+          !jiraLoading ? (
             <div className="rounded-2xl border border-border bg-surface py-12 text-center text-sm text-fg-muted">
               No issues match your current filters.
             </div>
           ) : (
             <div className="space-y-2.5">
-              {filteredIssues.map((issue) => (
-                <ScoredIssueCard
-                  key={issue.id}
-                  issue={issue}
-                  onSelect={() => onSelectIssue(issue)}
-                />
-              ))}
+              {showGithub &&
+                filteredIssues.map((issue) => (
+                  <ScoredIssueCard
+                    key={issue.id}
+                    issue={issue}
+                    onSelect={() => onSelectIssue(issue)}
+                  />
+                ))}
+
+              {showJira && filteredJiraIssues.length > 0 && (
+                <>
+                  {showGithub && filteredIssues.length > 0 && (
+                    <div className="flex items-center gap-2 pt-3 pb-1 text-xs font-semibold text-sky-400">
+                      <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                      Jira Tickets ({activeJiraPreset?.project})
+                    </div>
+                  )}
+                  {filteredJiraIssues.map((ticket) => (
+                    <JiraTicketRow key={ticket.id} ticket={ticket} />
+                  ))}
+                </>
+              )}
             </div>
           )}
         </div>
@@ -651,5 +800,90 @@ function ScoredIssueCard({ issue, onSelect }: { issue: ScoredIssue; onSelect: ()
         </div>
       </div>
     </div>
+  );
+}
+
+function JiraTicketRow({ ticket }: { ticket: JiraTicketItem }) {
+  const isBug = ticket.issueType.toLowerCase().includes('bug');
+  const statusCls =
+    ticket.statusCategory === 'done'
+      ? 'border-pr-merged/35 bg-pr-merged/15 text-pr-merged'
+      : ticket.statusCategory === 'indeterminate'
+        ? 'border-issue/35 bg-issue/15 text-issue'
+        : 'border-sky-500/35 bg-sky-500/12 text-sky-400';
+
+  return (
+    <a
+      href={ticket.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      onPointerMove={handleSpotlightMove}
+      style={{ '--glow-color': isBug ? 'var(--pr-closed)' : '#38bdf8' } as CSSProperties}
+      className="spotlight-card group block rounded-2xl border border-sky-500/25 bg-surface p-4 transition-colors hover:border-sky-500/55"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <div
+            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+              isBug ? 'bg-pr-closed/15 text-pr-closed' : 'bg-sky-500/15 text-sky-400'
+            }`}
+          >
+            {isBug ? (
+              <Bug className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="rounded-md border border-sky-500/35 bg-sky-500/12 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-sky-400">
+                {ticket.key}
+              </span>
+              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${statusCls}`}>
+                {ticket.status}
+              </span>
+              <span className="text-[11px] text-fg-subtle">{ticket.issueType}</span>
+              {ticket.priority && (
+                <span className="rounded-md border border-border bg-canvas px-1.5 py-0.5 text-[10px] text-fg-muted">
+                  {ticket.priority}
+                </span>
+              )}
+            </div>
+
+            <h3 className="mt-1 text-sm font-semibold leading-snug text-fg transition-colors group-hover:text-sky-400">
+              {ticket.summary}
+            </h3>
+
+            {ticket.labels.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {ticket.labels.slice(0, 6).map((label) => (
+                  <span
+                    key={label}
+                    className="rounded-md border border-border bg-canvas px-2 py-0.5 text-[10px] text-fg-muted"
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-fg-subtle">
+              <span className={`inline-flex items-center gap-1 ${!ticket.assignee ? 'font-medium text-pr-open' : ''}`}>
+                <User className="h-3 w-3" aria-hidden="true" />
+                {ticket.assignee ?? 'Unassigned'}
+              </span>
+              {ticket.reporter && <span>Reporter: {ticket.reporter}</span>}
+              {ticket.updated && <span>Updated {timeAgo(ticket.updated)}</span>}
+            </div>
+          </div>
+        </div>
+
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/12 px-2.5 py-0.5 text-[11px] font-semibold text-sky-400">
+          Jira
+          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+        </span>
+      </div>
+    </a>
   );
 }

@@ -183,6 +183,56 @@ export const JIRA_PRESETS: JiraPreset[] = [
   { label: 'MIFOSX', host: 'mifosforge.jira.com', project: 'MIFOSX' },
 ];
 
+/**
+ * Maps a GitHub org or owner/repo to known public Jira project board(s)
+ * so the Issues tab can automatically show Jira tickets alongside GitHub issues.
+ */
+export function mapOrgOrRepoToJira(target: string): JiraPreset[] {
+  const lower = target.trim().toLowerCase();
+  const [owner, repo = ''] = lower.split('/');
+
+  if (owner === 'openmf') {
+    if (repo === 'web-app') {
+      return [{ label: 'WEB', host: 'mifosforge.jira.com', project: 'WEB' }];
+    }
+    if (repo.includes('field-officer') || repo.includes('mobile') || repo.includes('android')) {
+      return [{ label: 'MIFOSAC', host: 'mifosforge.jira.com', project: 'MIFOSAC' }];
+    }
+    return [
+      { label: 'WEB', host: 'mifosforge.jira.com', project: 'WEB' },
+      { label: 'MIFOSAC', host: 'mifosforge.jira.com', project: 'MIFOSAC' },
+      { label: 'MIFOSX', host: 'mifosforge.jira.com', project: 'MIFOSX' },
+    ];
+  }
+
+  if (owner === 'apache') {
+    if (repo === 'fineract') {
+      return [{ label: 'FINERACT', host: 'issues.apache.org', project: 'FINERACT' }];
+    }
+    if (repo === 'shiro') {
+      return [{ label: 'SHIRO', host: 'issues.apache.org', project: 'SHIRO' }];
+    }
+    if (repo === 'kafka') {
+      return [{ label: 'KAFKA', host: 'issues.apache.org', project: 'KAFKA' }];
+    }
+    return [
+      { label: 'FINERACT', host: 'issues.apache.org', project: 'FINERACT' },
+      { label: 'SHIRO', host: 'issues.apache.org', project: 'SHIRO' },
+      { label: 'KAFKA', host: 'issues.apache.org', project: 'KAFKA' },
+    ];
+  }
+
+  if (owner === 'mongodb') {
+    return [{ label: 'SERVER', host: 'jira.mongodb.org', project: 'SERVER' }];
+  }
+
+  if (owner === 'hibernate') {
+    return [{ label: 'HHH', host: 'hibernate.atlassian.net', project: 'HHH' }];
+  }
+
+  return [];
+}
+
 export type JiraStatusCategory = 'new' | 'indeterminate' | 'done' | 'other';
 
 export interface JiraTicketItem {

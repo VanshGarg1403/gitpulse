@@ -23,7 +23,6 @@ import { type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } f
 import { ActivityPanel } from './components/ActivityPanel';
 import { IssueCard } from './components/IssueCard';
 import { IssueDetailDrawer } from './components/IssueDetailDrawer';
-import { JiraView } from './components/JiraView';
 import { LeaderboardView } from './components/LeaderboardView';
 import { MaintainersView } from './components/MaintainersView';
 import { OrgIssuesView } from './components/OrgIssuesView';
@@ -42,7 +41,7 @@ type SortOption = 'updated' | 'newest' | 'comments' | 'unread';
 type ViewMode = 'list' | 'repos';
 type SectionTab = 'prs' | 'issues';
 type IssueStateFilter = 'all' | 'open' | 'closed';
-type AppMode = 'profiles' | 'maintainers' | 'leaderboard' | 'issues' | 'jira';
+type AppMode = 'profiles' | 'maintainers' | 'leaderboard' | 'issues';
 
 export default function App() {
   const tracker = usePrTracker();
@@ -52,10 +51,6 @@ export default function App() {
   const [orgTarget, setOrgTarget] = useState('');
   const [leaderboardTarget, setLeaderboardTarget] = useState('');
   const [issuesTarget, setIssuesTarget] = useState('');
-  const [jiraTarget, setJiraTarget] = useState<{ host: string; project: string }>({
-    host: 'mifosforge.jira.com',
-    project: '',
-  });
   const [activeSection, setActiveSection] = useState<SectionTab>('prs');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [issueStateFilter, setIssueStateFilter] = useState<IssueStateFilter>('all');
@@ -102,13 +97,6 @@ export default function App() {
     const urlOrg = params.get('org')?.trim();
     const urlUser = params.get('user')?.trim();
     const urlTab = params.get('tab');
-    if (urlMode === 'jira') {
-      setAppMode('jira');
-      const urlHost = params.get('host')?.trim() || 'mifosforge.jira.com';
-      const urlProject = params.get('project')?.trim() || '';
-      setJiraTarget({ host: urlHost, project: urlProject });
-      return;
-    }
     if (urlMode === 'issues') {
       setAppMode('issues');
       if (urlOrg) setIssuesTarget(urlOrg);
@@ -138,13 +126,6 @@ export default function App() {
   // Keep URL synced with active mode/profile/org for shareable links
   useEffect(() => {
     const params = new URLSearchParams();
-    if (appMode === 'jira') {
-      params.set('mode', 'jira');
-      if (jiraTarget.host) params.set('host', jiraTarget.host);
-      if (jiraTarget.project) params.set('project', jiraTarget.project);
-      window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
-      return;
-    }
     if (appMode === 'issues') {
       params.set('mode', 'issues');
       if (issuesTarget) params.set('org', issuesTarget);
@@ -167,7 +148,7 @@ export default function App() {
     params.set('user', tracker.user.login);
     params.set('tab', activeSection);
     window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
-  }, [appMode, orgTarget, leaderboardTarget, issuesTarget, jiraTarget, tracker.user, activeSection]);
+  }, [appMode, orgTarget, leaderboardTarget, issuesTarget, tracker.user, activeSection]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -406,17 +387,6 @@ export default function App() {
               >
                 Issues
               </button>
-              <button
-                type="button"
-                onClick={() => setAppMode('jira')}
-                className={`cursor-pointer rounded-md px-2.5 py-1 transition-colors ${
-                  appMode === 'jira'
-                    ? 'bg-sky-500 text-white shadow-xs'
-                    : 'text-fg-muted hover:text-fg'
-                }`}
-              >
-                Jira
-              </button>
             </nav>
           </div>
 
@@ -498,13 +468,7 @@ export default function App() {
       </header>
 
       <main id="main-content" className="mx-auto max-w-6xl space-y-4 px-4 py-6 sm:px-6">
-        {appMode === 'jira' ? (
-          <JiraView
-            initialHost={jiraTarget.host}
-            initialProject={jiraTarget.project}
-            onTargetChange={(host, project) => setJiraTarget({ host, project })}
-          />
-        ) : appMode === 'issues' ? (
+        {appMode === 'issues' ? (
           <OrgIssuesView
             initialTarget={issuesTarget}
             hasToken={Boolean(ghToken)}

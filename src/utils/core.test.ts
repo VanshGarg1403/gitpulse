@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildPrsCsv, computePrInsights, getContrastText, normalizeGitHubUsername, normalizeOrgOrRepo } from './format.ts';
-import { buildJiraProxyQuery, extractJiraKeys, normalizeJiraProjectKey, resolveJiraTickets } from './jira.ts';
+import { buildJiraProxyQuery, extractJiraKeys, mapOrgOrRepoToJira, normalizeJiraProjectKey, resolveJiraTickets } from './jira.ts';
 import { cleanMarkdownHtml } from './markdown.ts';
 import { dedupeEvents, diffIssues, diffPullRequests, mergeById } from './storage.ts';
 import {
@@ -782,5 +782,12 @@ describe('jira helpers', () => {
       }),
       '/api/jira?host=mifosforge.jira.com&project=WEB&status=new&onlyUnassigned=true&q=cache&maxResults=50'
     );
+  });
+
+  it('maps GitHub orgs/repos to their public Jira boards', () => {
+    assert.deepEqual(mapOrgOrRepoToJira('openMF/web-app').map((p) => p.project), ['WEB']);
+    assert.deepEqual(mapOrgOrRepoToJira('openMF/mifos-x-field-officer-app').map((p) => p.project), ['MIFOSAC']);
+    assert.deepEqual(mapOrgOrRepoToJira('apache/fineract').map((p) => p.project), ['FINERACT']);
+    assert.equal(mapOrgOrRepoToJira('Submitty/Submitty').length, 0);
   });
 });
