@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildPrsCsv, computePrInsights, getContrastText, normalizeGitHubUsername, normalizeOrgOrRepo } from './format.ts';
-import { buildJiraProxyQuery, extractJiraKeys, mapOrgOrRepoToJira, normalizeJiraProjectKey, resolveJiraTickets } from './jira.ts';
+import { buildJiraProxyQuery, collectProfileJiraKeyGroups, extractJiraKeys, mapOrgOrRepoToJira, normalizeJiraProjectKey, resolveJiraTickets } from './jira.ts';
 import { cleanMarkdownHtml } from './markdown.ts';
 import { dedupeEvents, diffIssues, diffPullRequests, mergeById } from './storage.ts';
 import {
@@ -789,5 +789,17 @@ describe('jira helpers', () => {
     assert.deepEqual(mapOrgOrRepoToJira('openMF/mifos-x-field-officer-app').map((p) => p.project), ['MIFOSAC']);
     assert.deepEqual(mapOrgOrRepoToJira('apache/fineract').map((p) => p.project), ['FINERACT']);
     assert.equal(mapOrgOrRepoToJira('Submitty/Submitty').length, 0);
+  });
+
+  it('groups unique profile Jira keys by supported host', () => {
+    const groups = collectProfileJiraKeyGroups([
+      { repoFullName: 'openMF/web-app', title: 'WEB-1888: Fix cache', body: 'Also see MIFOSAC-696' },
+      { repoFullName: 'openMF/web-app', title: 'Follow-up WEB-1888' },
+      { repoFullName: 'apache/fineract', title: 'FINERACT-3509: QueryDSL' },
+    ]);
+    const mifos = groups.find((g) => g.host === 'mifosforge.jira.com');
+    const apache = groups.find((g) => g.host === 'issues.apache.org');
+    assert.deepEqual(mifos?.keys.sort(), ['MIFOSAC-696', 'WEB-1888']);
+    assert.deepEqual(apache?.keys, ['FINERACT-3509']);
   });
 });

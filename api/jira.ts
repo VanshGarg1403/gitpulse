@@ -43,6 +43,7 @@ const ALLOWED_JIRA_HOSTS: Record<string, JiraHostConfig> = {
 };
 
 const PROJECT_KEY_RE = /^[A-Z][A-Z0-9_]{0,15}$/;
+const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]{0,15}-\d{1,6}$/;
 
 interface MinimalReq {
   method?: string;
@@ -96,9 +97,21 @@ export default async function handler(req: MinimalReq, res: MinimalRes): Promise
     return;
   }
 
+  const rawKeys = param(req, 'keys');
+  const keysList = rawKeys
+    ? Array.from(
+        new Set(
+          rawKeys
+            .split(',')
+            .map((k) => k.trim().toUpperCase())
+            .filter((k) => ISSUE_KEY_RE.test(k))
+        )
+      ).slice(0, 50)
+    : [];
+
   const project = param(req, 'project').toUpperCase();
-  if (!PROJECT_KEY_RE.test(project)) {
-    res.status(400).json({ error: 'Invalid Jira project key (expected e.g. WEB, MIFOSAC, FINERACT).' });
+  if (keysList.length === 0 && !PROJECT_KEY_RE.test(project)) {
+    res.status(400).json({ error: 'Invalid Jira project key or ticket keys.' });
     return;
   }
 
@@ -108,17 +121,22 @@ export default async function handler(req: MinimalReq, res: MinimalRes): Promise
   const maxRaw = Number(param(req, 'maxResults') || 50);
   const maxResults = Number.isFinite(maxRaw) ? Math.max(1, Math.min(100, Math.round(maxRaw))) : 50;
 
-  const clauses: string[] = [`project = ${project}`];
-  if (statusCat === 'new' || statusCat === 'indeterminate' || statusCat === 'done') {
-    clauses.push(`statusCategory = "${statusCat}"`);
+  let jql: string;
+  if (keysList.length > 0) {
+    jql = `key in (${keysList.join(',')}) ORDER BY updated DESC`;
+  } else {
+    const clauses: string[] = [`project = ${project}`];
+    if (statusCat === 'new' || statusCat === 'indeterminate' || statusCat === 'done') {
+      clauses.push(`statusCategory = "${statusCat}"`);
+    }
+    if (onlyUnassigned) {
+      clauses.push('assignee is EMPTY');
+    }
+    if (queryText) {
+      clauses.push(`text ~ "${escapeJqlText(queryText)}"`);
+    }
+    jql = `${clauses.join(' AND ')} ORDER BY updated DESC`;
   }
-  if (onlyUnassigned) {
-    clauses.push('assignee is EMPTY');
-  }
-  if (queryText) {
-    clauses.push(`text ~ "${escapeJqlText(queryText)}"`);
-  }
-  const jql = `${clauses.join(' AND ')} ORDER BY updated DESC`;
 
   const fields = 'summary,status,issuetype,priority,assignee,reporter,labels,created,updated';
   const targetUrl = `https://${host}${config.searchPath}?jql=${encodeURIComponent(jql)}&maxResults=${maxResults}&fields=${fields}`;

@@ -310,3 +310,61 @@ export async function fetchJiraTickets(params: {
   }
   return payload as JiraSearchResult;
 }
+
+/**
+ * Extracts unique Jira ticket keys from a profile's PRs/issues and groups them
+ * by supported Jira host so they can be batch-fetched in 1 call per host.
+ */
+export function collectProfileJiraKeyGroups(
+  items: Array<{ repoFullName: string; title: string; body?: string | null }>
+): Array<{ host: string; keys: string[] }> {
+  const supported = new Set(SUPPORTED_JIRA_HOSTS.map((h) => h.host));
+  const byHost = new Map<string, Set<string>>();
+
+  for (const item of items) {
+    const text = `${item.title}\n${item.body ?? ''}`;
+    for (const ticket of resolveJiraTickets(item.repoFullName, text)) {
+      if (!ticket.url) continue;
+      let host = '';
+      try {
+        host = new URL(ticket.url).hostname.toLowerCase();
+      } catch {
+        continue;
+      }
+      if (!supported.has(host)) continue;
+      let set = byHost.get(host);
+      if (!set) {
+        set = new Set<string>();
+        byHost.set(host, set);
+      }
+      set.add(ticket.key);
+    }
+  }
+
+  return Array.from(byHost.entries()).map(([host, keys]) => ({
+    host,
+    keys: Array.from(keys).slice(0, 50),
+  }));
+}
+
+export async function fetchJiraTicketsByKeys(host: string, keys: string[]): Promise<JiraSearchResult> {
+  const sp = new URLSearchParams();
+  sp.set('host', host);
+  sp.set('keys', keys.slice(0, 50).join(','));
+  sp.set('maxResults', String(Math.min(50, Math.max(1, keys.length))));
+  const res = await fetch(`/api/jira?${sp.toString()}`);
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new Error(`Jira proxy unavailable (HTTP ${res.status}).`);
+  }
+  if (!res.ok) {
+    const msg =
+      payload && typeof payload === 'object' && 'error' in payload
+        ? String((payload as { error: unknown }).error)
+        : `Jira request failed (${res.status})`;
+    throw new Error(msg);
+  }
+  return payload as JiraSearchResult;
+}

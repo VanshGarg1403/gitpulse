@@ -17,12 +17,14 @@ import {
   Search,
   Share2,
   Sun,
+  Ticket,
   X,
 } from 'lucide-react';
 import { type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityPanel } from './components/ActivityPanel';
 import { IssueCard } from './components/IssueCard';
 import { IssueDetailDrawer } from './components/IssueDetailDrawer';
+import { JiraTicketRow } from './components/JiraTicketRow';
 import { LeaderboardView } from './components/LeaderboardView';
 import { MaintainersView } from './components/MaintainersView';
 import { OrgIssuesView } from './components/OrgIssuesView';
@@ -34,6 +36,11 @@ import { usePrTracker } from './hooks/usePrTracker';
 import { GitHubApiError, setAuthToken } from './services/github';
 import type { IssueSummary, PollIntervalMs, PullRequestSummary } from './types/github';
 import { buildPrsCsv, computePrInsights, formatCountdown, timeAgo } from './utils/format';
+import {
+  collectProfileJiraKeyGroups,
+  fetchJiraTicketsByKeys,
+  type JiraTicketItem,
+} from './utils/jira';
 import { handleSpotlightMove } from './utils/spotlight';
 import { loadTheme, loadToken, saveTheme, saveToken } from './utils/storage';
 
@@ -65,6 +72,8 @@ export default function App() {
   const [ghToken, setGhToken] = useState<string>(() => loadToken());
   const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
   const [copiedShare, setCopiedShare] = useState(false);
+  const [profileJiraTickets, setProfileJiraTickets] = useState<JiraTicketItem[]>([]);
+  const [profileJiraLoading, setProfileJiraLoading] = useState(false);
   const initializedFromUrl = useRef(false);
 
   const handleSaveToken = (nextToken: string) => {
@@ -202,6 +211,48 @@ export default function App() {
   }, [tracker.prs]);
 
   const prInsights = useMemo(() => computePrInsights(tracker.prs, 5), [tracker.prs]);
+
+  const profileJiraGroups = useMemo(
+    () => collectProfileJiraKeyGroups([...tracker.prs, ...tracker.issues]),
+    [tracker.prs, tracker.issues]
+  );
+
+  useEffect(() => {
+    if (!tracker.user || profileJiraGroups.length === 0) {
+      setProfileJiraTickets([]);
+      setProfileJiraLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setProfileJiraLoading(true);
+
+    Promise.allSettled(
+      profileJiraGroups.map((group) => fetchJiraTicketsByKeys(group.host, group.keys))
+    )
+      .then((results) => {
+        if (cancelled) return;
+        const collected: JiraTicketItem[] = [];
+        const seen = new Set<string>();
+        for (const r of results) {
+          if (r.status !== 'fulfilled') continue;
+          for (const ticket of r.value.issues) {
+            if (!seen.has(ticket.key)) {
+              seen.add(ticket.key);
+              collected.push(ticket);
+            }
+          }
+        }
+        collected.sort((a, b) => Date.parse(b.updated || '0') - Date.parse(a.updated || '0'));
+        setProfileJiraTickets(collected);
+      })
+      .finally(() => {
+        if (!cancelled) setProfileJiraLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tracker.user?.login, profileJiraGroups]);
 
   const handleCopyShareLink = () => {
     if (!tracker.user) return;
@@ -1428,13 +1479,28 @@ export default function App() {
               </>
             ) : (
               <>
-                {filteredIssues.length === 0 ? (
+                {profileJiraTickets.length > 0 && (
+                  <section className="space-y-2.5 pb-4">
+                    <div className="flex items-center gap-2 border-b border-sky-500/25 pb-2 text-xs font-semibold text-sky-400">
+                      <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
+                      Jira Tickets Linked by @{tracker.user.login} ({profileJiraTickets.length})
+                      {profileJiraLoading && <Loader2 className="h-3 w-3 animate-spin" />}
+                    </div>
+                    <div className="space-y-2.5">
+                      {profileJiraTickets.map((ticket) => (
+                        <JiraTicketRow key={ticket.key} ticket={ticket} />
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {filteredIssues.length === 0 && profileJiraTickets.length === 0 ? (
                   <div className="rounded-xl border border-border bg-surface py-12 text-center text-sm text-fg-muted">
                     {tracker.issues.length === 0
                       ? 'No issues found for this profile.'
                       : 'No issues match your current filters.'}
                   </div>
-                ) : viewMode === 'list' ? (
+                ) : filteredIssues.length === 0 ? null : viewMode === 'list' ? (
                   <div className="space-y-2.5">
                     {filteredIssues.map((issue) => (
                       <IssueCard
